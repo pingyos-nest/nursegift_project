@@ -14,15 +14,19 @@ export async function GET(request: NextRequest) {
   const dg = dgParam && dgParam !== "all" && Number(dgParam) > 0 ? Number(dgParam) : "all";
 
   const rows = await getExportRows(kind, dg);
-  const header = ["#", "ชื่อผู้โชคดี", "ของรางวัล", "ชุดที่", "วันที่"];
+  const header = kind === "main"
+    ? ["#", "รหัส/ชื่อผู้โชคดี", "ของรางวัล", "ชุดที่", "วันที่"]
+    : ["#", "รหัสท้ายบัตร", "ชื่อผู้ลงทะเบียน", "ของรางวัล", "วันที่"];
   const lines = [header.map(cell).join(",")];
   rows.forEach((r, i) => {
-    const cols = [i + 1, r.name, r.giftname || "-", r.datagroup ?? "-", formatDate(r.dateCreate)];
+    const cols = kind === "main"
+      ? [i + 1, r.name, r.giftname || "-", r.datagroup ?? "-", formatDate(r.dateCreate)]
+      : [i + 1, r.name, r.fullname ?? "-", r.giftname || "-", formatDate(r.dateCreate)];
     lines.push(cols.map(cell).join(","));
   });
 
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" }).replace(/-/g, "");
-  const name = `winners_${kind}_${dg}_${today}.csv`;
+  const name = kind === "main" ? `winners_main_${dg}_${today}.csv` : `winners_sub_${today}.csv`;
   return new Response("﻿" + lines.join("\n"), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

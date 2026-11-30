@@ -4,10 +4,10 @@ import { PrizeSetBoard } from "@/components/admin/prize-sets";
 
 export const metadata = { title: "ชุดรางวัล" };
 
-export default function SetBoardPage({ params, searchParams }: PageProps<"/admin/sets/[datagroup]">) {
+export default function SetBoardPage({ params }: PageProps<"/admin/sets/[datagroup]">) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <PrizeSetBoard params={params} searchParams={searchParams} />
+      <PrizeSetBoard params={params} />
     </Suspense>
   );
 }

@@ -1,88 +1,141 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectToast, loginAsAdmin, unique, url, waitToastsGone } from "./helpers";
 
 // Needs DEV_LOGIN=true (dev server only). Each test cleans up the data it creates.
 test.describe.configure({ mode: "serial" });
 
-const SET = 9001; // dedicated test set number
+const SET = 9001; // dedicated test set number for main prizes
 
-test("admin can create a set + prizes, record winners in both tabs, then clean up", async ({ page, request }) => {
+async function addPrize(page: Page, section: "ใหญ่" | "ย่อย", name: string, value: string) {
+  await page.goto(url("/admin/gifts"));
+  const card = page.locator("section").filter({ hasText: `ของรางวัล(${section})` }).first();
+  await card.getByRole("button", { name: "เพิ่มรางวัล" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input[name=giftname]").fill(name);
+  if (section === "ใหญ่") await dialog.locator("select[name=datagroup]").selectOption(value);
+  else await dialog.locator("input[name=quantity]").fill(value);
+  await dialog.getByRole("button", { name: "บันทึก" }).click();
+  await expectToast(page, "เพิ่มข้อมูลสำเร็จ");
+  await waitToastsGone(page);
+}
+
+async function deletePrize(page: Page, name: string) {
+  await page.goto(url("/admin/gifts"));
+  await page.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: /^ลบ/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "ลบ" }).click();
+  await expectToast(page, "ลบสำเร็จ");
+  await waitToastsGone(page);
+}
+
+async function setDrawOpen(page: Page, open: boolean) {
+  await page.goto(url("/admin/registrations"));
+  const sw = page.getByRole("switch", { name: "เปิดให้สุ่มรางวัลย่อย" });
+  if ((await sw.getAttribute("aria-checked")) !== String(open)) {
+    await sw.click();
+    await expectToast(page, open ? "เปิดการสุ่มรางวัลย่อยแล้ว" : "ปิดการสุ่มรางวัลย่อยแล้ว");
+    await waitToastsGone(page);
+  }
+}
+
+test("main prizes: admin records a winner by card number in a set", async ({ page, request }) => {
   await loginAsAdmin(page);
-  const mainPrize = unique("E2E main");
-  const subPrize = unique("E2E sub");
+  const prize = unique("E2E main");
   const winner = unique("E2E-W");
 
-  // Create the set and one prize of each kind
-  await page.goto(url("/admin/gifts"));
-  const mainSection = page.locator("section").filter({ hasText: "ของรางวัล(ใหญ่)" }).first();
-  await mainSection.getByRole("button", { name: "เพิ่มชุดรางวัล" }).click();
+  await page.goto(url("/admin/sets"));
+  await page.getByRole("button", { name: "เพิ่มชุดรางวัล" }).click();
   await page.getByRole("dialog").locator("input[name=datagroup]").fill(String(SET));
   await page.getByRole("dialog").getByRole("button", { name: "เพิ่มชุดใหม่" }).click();
   await expectToast(page, "เพิ่มชุดข้อมูลสำเร็จ");
   await waitToastsGone(page);
+  await addPrize(page, "ใหญ่", prize, String(SET));
 
-  for (const [section, name] of [[mainSection, mainPrize], [page.locator("section").filter({ hasText: "ของรางวัล(ย่อย)" }).last(), subPrize]] as const) {
-    await page.reload();
-    await section.getByRole("button", { name: "เพิ่มรางวัล" }).click();
-    await page.getByRole("dialog").locator("input[name=giftname]").fill(name);
-    await page.getByRole("dialog").locator("select[name=datagroup]").selectOption(String(SET));
-    await page.getByRole("dialog").getByRole("button", { name: "บันทึก" }).click();
-    await expectToast(page, "เพิ่มข้อมูลสำเร็จ");
-    await waitToastsGone(page);
-  }
-
-  // Record the same person on main + sub (max 2), third is blocked
   await page.goto(url(`/admin/sets/${SET}`));
-  await page.getByRole("button", { name: new RegExp(mainPrize) }).click();
+  await page.getByRole("button", { name: new RegExp(prize) }).click();
   await page.getByPlaceholder("เช่น 1001").fill(winner);
   await page.getByRole("button", { name: "บันทึก" }).click();
   await expectToast(page, "บันทึกสำเร็จ");
   await waitToastsGone(page);
+  await expect
+    .poll(async () => (await (await request.get(url("/api/live"))).json()).gifts.some((g: { name: string }) => g.name === winner), { timeout: 10_000 })
+    .toBe(true);
 
-  await page.goto(url(`/admin/sets/${SET}?type=sub`));
-  await page.getByRole("button", { name: new RegExp(subPrize) }).click();
-  await page.getByPlaceholder("เช่น 1001").fill(winner);
-  await page.getByRole("button", { name: "บันทึก" }).click();
-  await expectToast(page, "บันทึกสำเร็จ");
+  // Cleanup
+  await page.goto(url(`/admin/sets/${SET}`));
+  await page.getByRole("button", { name: new RegExp(prize) }).click();
+  await page.getByRole("button", { name: `ลบ ${winner}` }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "ลบ" }).click();
+  await expectToast(page, "ลบสำเร็จ");
   await waitToastsGone(page);
-
-  await page.getByRole("button", { name: new RegExp(subPrize) }).click();
-  await page.getByPlaceholder("เช่น 1001").fill(winner);
-  await page.getByRole("button", { name: "บันทึก" }).click();
-  await expectToast(page, /ครบ 2 ชิ้น/);
-  await page.keyboard.press("Escape");
-  await waitToastsGone(page);
-
-  // Public live feed shows both (cache is ~1.5s)
-  await expect.poll(async () => (await (await request.get(url("/api/live"))).json()).gifts.filter((g: { name: string }) => g.name === winner).length, { timeout: 10_000 }).toBe(2);
-
-  // Cleanup: winners, prizes, set
-  for (const [tab, prize] of [["", mainPrize], ["?type=sub", subPrize]] as const) {
-    await page.goto(url(`/admin/sets/${SET}${tab}`));
-    await page.getByRole("button", { name: new RegExp(prize) }).click();
-    await page.getByRole("button", { name: `ลบ ${winner}` }).click();
-    await page.getByRole("dialog").last().getByRole("button", { name: "ลบ" }).click();
-    await expectToast(page, "ลบสำเร็จ");
-    await waitToastsGone(page);
-  }
-  await page.goto(url("/admin/gifts"));
-  for (const prize of [mainPrize, subPrize]) {
-    await page.getByRole("row", { name: new RegExp(prize) }).getByRole("button", { name: /^ลบ/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "ลบ" }).click();
-    await expectToast(page, "ลบสำเร็จ");
-    await waitToastsGone(page);
-  }
+  await deletePrize(page, prize);
   await page.goto(url("/admin/sets"));
   await page.getByRole("button", { name: `ลบชุดที่ ${SET}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "ลบ" }).click();
   await expectToast(page, "ลบสำเร็จ");
 });
 
-test("user role cannot open admin-only pages", async ({ page, request }) => {
+test("sub prizes: attendees register, draw once each, admin can cancel results", async ({ page, request, browser }) => {
+  await loginAsAdmin(page);
+  const prize = unique("E2E sub");
+  const a = unique("E2E-A").toUpperCase();
+  const b = unique("E2E-B").toUpperCase();
+
+  await addPrize(page, "ย่อย", prize, "1"); // one unit only
+  await setDrawOpen(page, true);
+
+  // Register two attendees through the public API
+  for (const code of [a, b]) {
+    const r = await request.post(url("/api/register"), { data: { code, fullname: `ทดสอบ ${code}` } });
+    expect((await r.json()).ok).toBe(true);
+  }
+  expect((await (await request.post(url("/api/register"), { data: { code: a, fullname: "ซ้ำ" } })).json()).error).toBe("duplicate");
+
+  // Attendee A draws on the public page (separate, logged-out browser).
+  // The DB may hold other sub prizes too, so don't assume which one A gets.
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(url("/th/draw"));
+  await guest.getByPlaceholder("รหัสท้ายบัตร").fill(a);
+  await guest.getByRole("button", { name: "สุ่มรางวัล" }).click();
+  await expect(guest.getByText("ยินดีด้วย! คุณได้รับ")).toBeVisible({ timeout: 15_000 });
+
+  // One draw per code: drawing again returns the same stored result
+  const first = await (await request.post(url("/api/draw"), { data: { code: a } })).json();
+  expect(first).toMatchObject({ ok: true, already: true });
+  await expect(guest.getByText(first.giftname)).toBeVisible();
+  // B can draw too (or finds stock empty); unknown codes are rejected
+  const other = await (await request.post(url("/api/draw"), { data: { code: b } })).json();
+  expect(other.ok || other.error === "sold_out").toBe(true);
+  expect((await (await request.post(url("/api/draw"), { data: { code: "NOPE-0000" } })).json()).error).toBe("not_registered");
+
+  // Admin sees the result, cancels it, and removes both registrations
+  await page.goto(url(`/admin/registrations?q=${a}`));
+  await expect(page.getByText(first.giftname).first()).toBeVisible();
+  await page.getByRole("button", { name: `ยกเลิกผลการสุ่มของ ${a}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "ยกเลิกผล" }).click();
+  await expectToast(page, "ลบสำเร็จ");
+  await waitToastsGone(page);
+  for (const code of [a, b]) {
+    await page.goto(url(`/admin/registrations?q=${code}`));
+    await page.getByRole("button", { name: `ลบ ${code}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "ลบ" }).click();
+    await expectToast(page, "ลบแล้ว");
+    await waitToastsGone(page);
+  }
+  await setDrawOpen(page, false);
+  await deletePrize(page, prize);
+});
+
+test("closed draw shows a notice on the public page", async ({ page }) => {
+  await loginAsAdmin(page);
+  await setDrawOpen(page, false);
+  await page.goto(url("/th/draw"));
+  await expect(page.getByText("ยังไม่เปิดให้สุ่มรางวัล")).toBeVisible();
+});
+
+test("user role cannot open admin-only pages", async ({ page }) => {
   await loginAsAdmin(page, "User");
   await page.goto(url("/admin/users"));
   await expect(page).toHaveURL(/\/admin$/);
   const res = await page.request.get(url("/admin/backup/download"));
   expect(res.status()).toBe(403);
-  void request;
 });

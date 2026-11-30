@@ -21,7 +21,7 @@ async function ExportPageContent({ searchParams }: PageProps<"/admin/export">) {
   const [groups, rows, mainCount, subCount] = await Promise.all([
     getGroups(), getExportRows(tab, dg), countWinners("main"), countWinners("sub"),
   ]);
-  const csvHref = withBase(`/admin/export/csv?tab=${tab}&datagroup=${dg}`);
+  const csvHref = withBase(`/admin/export/csv?tab=${tab}${tab === "main" ? `&datagroup=${dg}` : ""}`);
 
   const tabLink = (t: "main" | "sub", label: string, n: number) => {
     const Icon = t === "main" ? Trophy : Gift;
@@ -44,10 +44,10 @@ async function ExportPageContent({ searchParams }: PageProps<"/admin/export">) {
       </div>
 
       <Card
-        title={`รายชื่อผู้โชคดี (${tab === "main" ? "ใหญ่" : "ย่อย"})${dg === "all" ? " (ทั้งหมด)" : ` (ชุดที่ ${dg})`} — ${rows.length.toLocaleString()} คน`}
+        title={`รายชื่อผู้โชคดี (${tab === "main" ? "ใหญ่" : "ย่อย"})${tab === "main" ? (dg === "all" ? " (ทั้งหมด)" : ` (ชุดที่ ${dg})`) : ""} — ${rows.length.toLocaleString()} คน`}
         actions={
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <GroupSelect tab={tab} groups={groups} value={String(dg)} />
+            {tab === "main" && <GroupSelect tab={tab} groups={groups} value={String(dg)} />}
             <a href={csvHref} className="flex items-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"><FileSpreadsheet className="size-4" aria-hidden />Export CSV</a>
             <PrintButton />
           </div>
@@ -63,7 +63,7 @@ async function ExportPageContent({ searchParams }: PageProps<"/admin/export">) {
                   <th className="px-3 py-2">#</th>
                   <th className="px-3 py-2">ชื่อผู้โชคดี</th>
                   <th className="px-3 py-2">ของรางวัล</th>
-                  <th className="px-3 py-2 text-center">ชุดที่</th>
+                  {tab === "main" ? <th className="px-3 py-2 text-center">ชุดที่</th> : <th className="px-3 py-2">ชื่อผู้ลงทะเบียน</th>}
                   <th className="px-3 py-2">วันที่</th>
                 </tr>
               </thead>
@@ -73,7 +73,7 @@ async function ExportPageContent({ searchParams }: PageProps<"/admin/export">) {
                     <td className="px-3 py-2 text-stone-400">{i + 1}</td>
                     <td className="px-3 py-2 font-medium">{r.name}</td>
                     <td className="px-3 py-2">{r.giftname || "-"}</td>
-                    <td className="px-3 py-2 text-center">{r.datagroup ?? "-"}</td>
+                    {tab === "main" ? <td className="px-3 py-2 text-center">{r.datagroup ?? "-"}</td> : <td className="px-3 py-2">{r.fullname ?? "-"}</td>}
                     <td className="whitespace-nowrap px-3 py-2 text-stone-500">{formatDate(r.dateCreate)}</td>
                   </tr>
                 ))}

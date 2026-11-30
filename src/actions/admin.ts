@@ -9,6 +9,7 @@ import { logActivity } from "@/lib/data/activity";
 import { getWinnersForGift, KIND_LABEL, liveKey, TABLES, type Kind, type WinnerRecord } from "@/lib/data/admin";
 import { locales } from "@/lib/i18n";
 import { fallback } from "@/lib/i18n/fallback";
+import { FLAG_KEYS, register, type FlagName } from "@/lib/data/registration";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; message: string; code?: string };
 
@@ -39,27 +40,41 @@ function refreshAdmin() {
 
 // ============ Gifts ============
 
-export async function addGift(kind: Kind, giftname: string, datagroup?: number): Promise<ActionResult> {
+/** `value` = set number (ชุดที่) for main prizes, stock quantity for sub prizes. */
+export async function addGift(kind: Kind, giftname: string, value: number): Promise<ActionResult> {
   return run(async () => {
     const user = await getCurrentUser();
     const name = giftname.trim();
-    const dg = toInt(datagroup);
-    if (!isKind(kind) || !name || dg <= 0) return fail("ข้อมูลไม่ครบถ้วน");
-    await pool.query(`INSERT INTO ${TABLES[kind].gift} (giftname, datagroup) VALUES (?, ?)`, [name, dg]);
-    await logActivity(user.email, kind === "main" ? "add_gift" : "add_gift_sub", `เพิ่ม${KIND_LABEL[kind]}: ${name} (ชุด ${dg})`);
+    const n = toInt(value);
+    if (!isKind(kind) || !name || n <= 0) return fail("ข้อมูลไม่ครบถ้วน");
+    if (kind === "main") {
+      await pool.query("INSERT INTO gif_main (giftname, datagroup) VALUES (?, ?)", [name, n]);
+      await logActivity(user.email, "add_gift", `เพิ่มรางวัลใหญ่: ${name} (ชุด ${n})`);
+    } else {
+      await pool.query("INSERT INTO gif_sub (giftname, quantity) VALUES (?, ?)", [name, n]);
+      await logActivity(user.email, "add_gift_sub", `เพิ่มรางวัลย่อย: ${name} (${n} ชิ้น)`);
+    }
     refreshAdmin();
     return { ok: true, message: "เพิ่มข้อมูลสำเร็จ" };
   });
 }
 
-export async function editGift(kind: Kind, id: number, giftname: string, datagroup?: number): Promise<ActionResult> {
+/** `value` = set number for main prizes, stock quantity for sub prizes. */
+export async function editGift(kind: Kind, id: number, giftname: string, value: number): Promise<ActionResult> {
   return run(async () => {
     const user = await getCurrentUser();
     const name = giftname.trim();
-    const dg = toInt(datagroup);
-    if (!isKind(kind) || toInt(id) <= 0 || !name || dg <= 0) return fail("ข้อมูลไม่ครบถ้วน");
-    await pool.query(`UPDATE ${TABLES[kind].gift} SET giftname = ?, datagroup = ? WHERE id = ?`, [name, dg, id]);
-    await logActivity(user.email, kind === "main" ? "edit_gift" : "edit_gift_sub", `แก้ไข${KIND_LABEL[kind]} ID: ${id} - ${name} (ชุด ${dg})`);
+    const n = toInt(value);
+    if (!isKind(kind) || toInt(id) <= 0 || !name || n <= 0) return fail("ข้อมูลไม่ครบถ้วน");
+    if (kind === "main") {
+      await pool.query("UPDATE gif_main SET giftname = ?, datagroup = ? WHERE id = ?", [name, n, id]);
+      await logActivity(user.email, "edit_gift", `แก้ไขรางวัลใหญ่ ID: ${id} - ${name} (ชุด ${n})`);
+    } else {
+      const [[g]] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS given FROM user_sub WHERE groupId = ?", [id]);
+      if (n < Number(g.given)) return fail(`จำนวนต้องไม่น้อยกว่าที่แจกไปแล้ว (${g.given} ชิ้น)`);
+      await pool.query("UPDATE gif_sub SET giftname = ?, quantity = ? WHERE id = ?", [name, n, id]);
+      await logActivity(user.email, "edit_gift_sub", `แก้ไขรางวัลย่อย ID: ${id} - ${name} (${n} ชิ้น)`);
+    }
     refreshAdmin();
     return { ok: true, message: "แก้ไขสำเร็จ" };
   });
@@ -154,11 +169,12 @@ export async function importGifts(kind: Kind, formData: FormData): Promise<Actio
       }
       if (firstRow) {
         firstRow = false;
-        if (looksLikeHeader(giftname) || datagroup <= 0) return;
+        if (looksLikeHeader(giftname) || (kind === "main" && datagroup <= 0)) return;
       }
       if ([...giftname].length > 500) return void errors.push(`แถวที่ ${rowNum}: ชื่อยาวเกินไป`);
-      if (datagroup <= 0) return void errors.push(`แถวที่ ${rowNum}: ชุดรางวัลไม่ถูกต้อง`);
-      items.push({ giftname, datagroup });
+      if (kind === "main" && datagroup <= 0) return void errors.push(`แถวที่ ${rowNum}: ชุดรางวัลไม่ถูกต้อง`);
+      // main: column B = set number · sub: column B = quantity (blank → 1)
+      items.push({ giftname, datagroup: kind === "main" ? datagroup : Math.max(1, datagroup || 1) });
     });
 
     if (items.length === 0) {
@@ -169,16 +185,19 @@ export async function importGifts(kind: Kind, formData: FormData): Promise<Actio
     const newGroups: number[] = [];
     try {
       await conn.beginTransaction();
-      const t = TABLES[kind];
-      const [existing] = await conn.query<RowDataPacket[]>("SELECT datagroup FROM `group`");
-      const have = new Set(existing.map((r) => Number(r.datagroup)));
-      for (const dg of new Set(items.map((i) => i.datagroup))) {
-        if (!have.has(dg)) {
-          await conn.query("INSERT INTO `group` (datagroup) VALUES (?)", [dg]);
-          newGroups.push(dg);
+      if (kind === "main") {
+        const [existing] = await conn.query<RowDataPacket[]>("SELECT datagroup FROM `group`");
+        const have = new Set(existing.map((r) => Number(r.datagroup)));
+        for (const dg of new Set(items.map((i) => i.datagroup))) {
+          if (!have.has(dg)) {
+            await conn.query("INSERT INTO `group` (datagroup) VALUES (?)", [dg]);
+            newGroups.push(dg);
+          }
         }
+        await conn.query("INSERT INTO gif_main (giftname, datagroup) VALUES ?", [items.map((i) => [i.giftname, i.datagroup])]);
+      } else {
+        await conn.query("INSERT INTO gif_sub (giftname, quantity) VALUES ?", [items.map((i) => [i.giftname, i.datagroup])]);
       }
-      await conn.query(`INSERT INTO ${t.gift} (giftname, datagroup) VALUES ?`, [items.map((i) => [i.giftname, i.datagroup])]);
       await conn.commit();
     } catch (err) {
       await conn.rollback();
@@ -254,10 +273,11 @@ export async function deleteWinner(kind: Kind, winnerId: number): Promise<Action
 
 // ============ Live visibility ============
 
-export async function setLiveVisibility(kind: Kind, visible: boolean, datagroup: number): Promise<ActionResult> {
+/** Main prizes: per set. Sub prizes: one switch for all (datagroup ignored). */
+export async function setLiveVisibility(kind: Kind, visible: boolean, datagroup = 0): Promise<ActionResult> {
   return run(async () => {
     const user = await getCurrentUser();
-    if (!isKind(kind) || toInt(datagroup) <= 0) return fail("ประเภทไม่ถูกต้อง");
+    if (!isKind(kind) || (kind === "main" && toInt(datagroup) <= 0)) return fail("ประเภทไม่ถูกต้อง");
     const key = liveKey(kind, toInt(datagroup));
     const value = visible ? "1" : "0";
     await pool.query(
@@ -358,7 +378,7 @@ export async function restoreBackup(formData: FormData): Promise<ActionResult> {
     if (!(file instanceof File) || file.size === 0) return fail("การอัปโหลดไฟล์ล้มเหลว");
     if (file.size > MAX_UPLOAD_BYTES) return fail("ไฟล์มีขนาดใหญ่เกินไป (สูงสุด 5MB)");
 
-    let data: { group?: Row[]; gif_main?: Row[]; gif?: Row[]; user?: Row[]; gif_sub?: Row[]; user_sub?: Row[] };
+    let data: { group?: Row[]; gif_main?: Row[]; gif?: Row[]; user?: Row[]; gif_sub?: Row[]; user_sub?: Row[]; registrations?: Row[] };
     try {
       data = JSON.parse(await file.text());
     } catch {
@@ -386,15 +406,21 @@ export async function restoreBackup(formData: FormData): Promise<ActionResult> {
       if (hasSub) {
         await conn.query("DELETE FROM user_sub");
         await conn.query("DELETE FROM gif_sub");
-        // Old backups have no set on sub prizes → set 1. Make sure every referenced set exists.
-        const known = new Set(data.group.map((r) => Number(r.datagroup)));
-        const missing = [...new Set(data.gif_sub!.map((r) => Number(r.datagroup ?? 1)))].filter((dg) => !known.has(dg));
-        if (missing.length) await conn.query("INSERT INTO `group` (datagroup) VALUES ?", [missing.map((dg) => [dg])]);
+        // Old backups have no stock → 1 each.
         if (data.gif_sub!.length)
-          await conn.query("INSERT INTO gif_sub (id, giftname, datagroup) VALUES ?", [data.gif_sub!.map((r) => [r.id, r.giftname, r.datagroup ?? 1])]);
+          await conn.query("INSERT INTO gif_sub (id, giftname, quantity, datagroup) VALUES ?", [
+            data.gif_sub!.map((r) => [r.id, r.giftname, Math.max(1, Number(r.quantity ?? 1)), r.datagroup ?? 1]),
+          ]);
         if (data.user_sub!.length)
           await conn.query("INSERT INTO user_sub (id, name, giftname, groupId, dateCreate) VALUES ?", [
             data.user_sub!.map((r) => [r.id, r.name, r.giftname ?? "", r.groupId, r.dateCreate ?? now]),
+          ]);
+      }
+      if (Array.isArray(data.registrations)) {
+        await conn.query("DELETE FROM registrations");
+        if (data.registrations.length)
+          await conn.query("INSERT INTO registrations (id, code, fullname, created_at) VALUES ?", [
+            data.registrations.map((r) => [r.id, r.code, r.fullname, r.created_at ?? now]),
           ]);
       }
       await conn.commit();
@@ -408,9 +434,67 @@ export async function restoreBackup(formData: FormData): Promise<ActionResult> {
 
     const summary = `กลุ่ม: ${data.group.length}, รางวัล: ${gifts.length}, ผู้โชคดี: ${data.user.length}${
       hasSub ? `, รางวัลย่อย: ${data.gif_sub!.length}, ผู้โชคดี(ย่อย): ${data.user_sub!.length}` : ""
-    }`;
+    }${Array.isArray(data.registrations) ? `, ผู้ลงทะเบียน: ${data.registrations.length}` : ""}`;
     await logActivity(me.email, "restore_backup", summary);
     refreshAdmin();
     return { ok: true, message: `กู้คืนข้อมูลสำเร็จ! (${summary})` };
+  });
+}
+
+// ============ Registration & sub-prize draw (staff) ============
+
+export async function setFlag(name: FlagName, open: boolean): Promise<ActionResult> {
+  return run(async () => {
+    const user = await getCurrentUser();
+    const key = FLAG_KEYS[name];
+    if (!key) return fail("ไม่พบการตั้งค่า");
+    await pool.query(
+      "INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()",
+      [key, open ? "1" : "0"],
+    );
+    const label = name === "registrationOpen" ? "การลงทะเบียน" : "การสุ่มรางวัลย่อย";
+    await logActivity(user.email, "toggle_" + key, `${open ? "เปิด" : "ปิด"}${label}`);
+    refreshAdmin();
+    revalidatePath("/[lang]", "layout");
+    return { ok: true, message: `${open ? "เปิด" : "ปิด"}${label}แล้ว` };
+  });
+}
+
+export async function addRegistration(code: string, fullname: string): Promise<ActionResult> {
+  return run(async () => {
+    const user = await getCurrentUser();
+    const res = await register(code, fullname, { force: true }); // staff can add even when closed
+    if (!res.ok) {
+      const msg = { duplicate: "รหัสนี้ลงทะเบียนแล้ว", invalid_code: "รหัสไม่ถูกต้อง (ตัวเลข ตัวอักษร และ - เท่านั้น)", invalid_name: "กรุณากรอกชื่อ-นามสกุล", closed: "ปิดลงทะเบียน" }[res.error];
+      return fail(msg);
+    }
+    await logActivity(user.email, "add_registration", `${res.code} ${res.fullname}`);
+    refreshAdmin();
+    return { ok: true, message: `ลงทะเบียน ${res.code} แล้ว` };
+  });
+}
+
+/** Removes a registration. If they already drew, that draw is cancelled too (the prize returns to stock). */
+export async function deleteRegistration(id: number): Promise<ActionResult> {
+  return run(async () => {
+    const user = await getCurrentUser();
+    const [rows] = await pool.query<RowDataPacket[]>("SELECT code, fullname FROM registrations WHERE id = ?", [toInt(id)]);
+    if (!rows.length) return fail("ไม่พบข้อมูล");
+    const { code, fullname } = rows[0];
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query("DELETE FROM user_sub WHERE name = ?", [code]);
+      await conn.query("DELETE FROM registrations WHERE id = ?", [toInt(id)]);
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    await logActivity(user.email, "delete_registration", `${code} ${fullname}`);
+    refreshAdmin();
+    return { ok: true, message: "ลบแล้ว" };
   });
 }

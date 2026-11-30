@@ -34,16 +34,28 @@ CREATE TABLE IF NOT EXISTS `user` (
   KEY `idx_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Sub prizes (datagroup → `group`.datagroup, same sets as main prizes)
+-- Sub prizes: a pool with stock (quantity). Attendees draw one at random with their registration code.
+-- (datagroup is legacy from the set-based version and is no longer used.)
 CREATE TABLE IF NOT EXISTS `gif_sub` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `giftname` VARCHAR(500) NOT NULL,
+  `quantity` INT NOT NULL DEFAULT 1,
   `datagroup` INT NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   KEY `idx_datagroup` (`datagroup`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Sub prize winners (groupId → gif_sub.id)
+-- Attendee registrations: name + the number printed on their event card (unique)
+CREATE TABLE IF NOT EXISTS `registrations` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `code` VARCHAR(50) NOT NULL,
+  `fullname` VARCHAR(255) NOT NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_code` (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Sub prize winners (groupId → gif_sub.id, name = registration code)
 CREATE TABLE IF NOT EXISTS `user_sub` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `name` VARCHAR(255) NOT NULL,
@@ -97,7 +109,9 @@ CREATE TABLE IF NOT EXISTS `settings` (
 -- Default settings for live display
 INSERT INTO `settings` (`setting_key`, `setting_value`) VALUES
 ('live_show_main', '1'),
-('live_show_sub', '1')
+('live_show_sub', '1'),
+('registration_open', '1'),
+('sub_draw_open', '0')
 ON DUPLICATE KEY UPDATE `setting_key` = `setting_key`;
 
 -- SQL สำหรับสร้างตารางเก็บข้อมูลภาษา

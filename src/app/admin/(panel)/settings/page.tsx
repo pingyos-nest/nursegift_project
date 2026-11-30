@@ -18,10 +18,8 @@ async function SettingsPageContent() {
       <Card title="การแสดงผลหน้า Live Data">
         <LiveToggles
           items={[
-            ...groups.flatMap((dg) => [
-              { kind: "main" as const, datagroup: dg, label: `ชุดที่ ${dg} — รางวัลใหญ่`, visible: visible(liveKey("main", dg)) },
-              { kind: "sub" as const, datagroup: dg, label: `ชุดที่ ${dg} — รางวัลย่อย`, visible: visible(liveKey("sub", dg)) },
-            ]),
+            ...groups.map((dg) => ({ kind: "main" as const, datagroup: dg, label: `รางวัลใหญ่ ชุดที่ ${dg}`, visible: visible(liveKey("main", dg)) })),
+            { kind: "sub" as const, datagroup: 0, label: "รางวัลย่อย (ผลการสุ่มของผู้ร่วมงาน)", visible: visible(liveKey("sub")) },
           ]}
         />
       </Card>

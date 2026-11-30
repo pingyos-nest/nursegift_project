@@ -58,26 +58,24 @@ export async function getLiveGifts(limit = 50): Promise<Gift[]> {
 
   const results: Gift[] = [];
 
-  // Each set of each kind can be hidden from the Live page (admin → ตั้งค่าการแสดงผล).
-  const sources = [
-    { kind: "main", gift: "gif_main", winner: "user" },
-    { kind: "sub", gift: "gif_sub", winner: "user_sub" },
-  ] as const;
+  // Main prizes can be hidden per set; sub prizes (attendee draw) with one switch.
   const [groupRows] = await pool.query<RowDataPacket[]>("SELECT DISTINCT datagroup FROM `group`");
-
-  for (const src of sources) {
-    const visible = groupRows
-      .map((g) => Number(g.datagroup))
-      .filter((dg) => (settings.get(`live_show_${src.kind}_group_${dg}`) ?? "1") === "1");
-    if (visible.length === 0) continue;
-
+  const visibleSets = groupRows
+    .map((g) => Number(g.datagroup))
+    .filter((dg) => (settings.get(`live_show_main_group_${dg}`) ?? "1") === "1");
+  if (visibleSets.length) {
     const [rows] = await pool.query<GiftRow[]>(
-      `SELECT u.id, u.name, u.giftname, u.dateCreate, g.datagroup, '${src.kind}' AS gift_type
-         FROM ${src.winner} u
-         JOIN ${src.gift} g ON u.groupId = g.id
-        WHERE g.datagroup IN (?)
-        ORDER BY u.id DESC LIMIT ?`,
-      [visible, limit],
+      `SELECT u.id, u.name, u.giftname, u.dateCreate, g.datagroup, 'main' AS gift_type
+         FROM user u JOIN gif_main g ON u.groupId = g.id
+        WHERE g.datagroup IN (?) ORDER BY u.id DESC LIMIT ?`,
+      [visibleSets, limit],
+    );
+    results.push(...rows.map(toGift));
+  }
+  if ((settings.get("live_show_sub") ?? "1") === "1") {
+    const [rows] = await pool.query<GiftRow[]>(
+      "SELECT id, name, giftname, dateCreate, NULL AS datagroup, 'sub' AS gift_type FROM user_sub ORDER BY id DESC LIMIT ?",
+      [limit],
     );
     results.push(...rows.map(toGift));
   }

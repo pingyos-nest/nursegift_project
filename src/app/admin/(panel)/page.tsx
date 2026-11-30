@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import PageSkeleton from "./loading";
 import Link from "next/link";
-import { ArrowRight, ExternalLink, FileSpreadsheet, Gift, Layers, PartyPopper, Trophy, Users, Wrench } from "lucide-react";
+import { ArrowRight, Dices, UserPlus, ExternalLink, FileSpreadsheet, Gift, Layers, PartyPopper, Trophy, Users, Wrench } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/guard";
 import { getDashboard } from "@/lib/data/admin";
 import { Card, Empty, KindBadge, Stat } from "@/components/admin/layout-bits";
@@ -11,7 +11,8 @@ import { withBase } from "@/lib/base-path";
 export const metadata = { title: "หน้าหลัก" };
 
 const QUICK = [
-  { href: "/admin/sets", title: "บันทึกผู้โชคดี", desc: "เลือกชุดรางวัล (ใหญ่ + ย่อย)", icon: Trophy, tone: "bg-brand-50 text-brand-600" },
+  { href: "/admin/sets", title: "รางวัลใหญ่", desc: "เลือกชุด แล้วกรอกรหัสผู้โชคดี", icon: Trophy, tone: "bg-brand-50 text-brand-600" },
+  { href: "/admin/registrations", title: "ลงทะเบียน/สุ่ม", desc: "เปิด-ปิด และดูผลรางวัลย่อย", icon: Dices, tone: "bg-sky-50 text-sky-600" },
   { href: "/admin/gifts", title: "จัดการรางวัล", desc: "เพิ่ม/ลบ/แก้ไข/นำเข้า", icon: Wrench, tone: "bg-stone-100 text-stone-700" },
   { href: "/admin/export", title: "ส่งออกข้อมูล", desc: "CSV / พิมพ์", icon: FileSpreadsheet, tone: "bg-green-50 text-green-600" },
 ];
@@ -27,19 +28,20 @@ async function DashboardPageContent() {
         <p className="mt-1 opacity-90">ระบบจัดการของรางวัล</p>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="รางวัล(ใหญ่)" value={d.mainGifts} tone="brand" icon={Trophy} />
         <Stat label="ชุดรางวัล" value={d.groups} icon={Layers} />
         <Stat label="ผู้โชคดี(ใหญ่)" value={d.mainWinners} tone="green" icon={Users} />
         <Stat label="รางวัล(ย่อย)" value={d.subGifts} tone="sky" icon={Gift} />
         <Stat label="ผู้โชคดี(ย่อย)" value={d.subWinners} tone="green" icon={Users} />
+        <Stat label="ผู้ลงทะเบียน" value={d.registrations} icon={UserPlus} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card title="เมนูลัด" className="lg:col-span-2">
           <div className="grid grid-cols-2 gap-3">
             {QUICK.map((q) => (
-              <Link key={q.href} href={q.href} className="group rounded-xl first:col-span-2 border border-stone-200 p-4 transition hover:-translate-y-0.5 hover:border-brand-500 hover:shadow-sm">
+              <Link key={q.href} href={q.href} className="group rounded-xl border border-stone-200 p-4 transition hover:-translate-y-0.5 hover:border-brand-500 hover:shadow-sm">
                 <span className={`flex size-10 items-center justify-center rounded-lg ${q.tone}`}><q.icon className="size-5" aria-hidden /></span>
                 <p className="mt-3 flex items-center gap-1 font-medium">
                   {q.title}

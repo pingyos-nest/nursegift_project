@@ -1,6 +1,6 @@
 // Database setup/upgrade — runs on every container start (see Dockerfile). Safe to run repeatedly.
 //  1. db/schema.sql: creates missing tables + default settings/translations (never overwrites edits)
-//  2. upgrades an existing gift23-style database: sub prizes join the shared prize sets
+//  2. upgrades an existing gift23-style database (sub prize stock, sets)
 //  3. INITIAL_ADMIN_EMAILS: makes sure these CMU accounts can log in to /admin as admin
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -47,6 +47,11 @@ if (!(await columnExists("gif_sub", "datagroup"))) {
                   SELECT 'live_show_sub_group_1', setting_value FROM settings WHERE setting_key = 'live_show_sub'
                   ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`);
   log("added gif_sub.datagroup (existing sub prizes → set 1)");
+}
+// 2a'. Sub prizes have stock (quantity) for the attendee draw
+if (!(await columnExists("gif_sub", "quantity"))) {
+  await db.query("ALTER TABLE gif_sub ADD COLUMN quantity INT NOT NULL DEFAULT 1 AFTER giftname");
+  log("added gif_sub.quantity (existing sub prizes → 1 each)");
 }
 // 2b. Shared sets: merge the short-lived group_sub table into `group`
 if (await tableExists("group_sub")) {

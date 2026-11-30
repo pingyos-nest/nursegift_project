@@ -16,6 +16,7 @@ export async function GET() {
     user: await q("SELECT * FROM user"),
     gif_sub: await q("SELECT * FROM gif_sub"),
     user_sub: await q("SELECT * FROM user_sub"),
+    registrations: await q("SELECT * FROM registrations"),
     created_at: stamp,
     created_by: user.email,
   };

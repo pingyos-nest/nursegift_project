@@ -4,11 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Globe, Home, Menu, Radio, Search, X } from "lucide-react";
+import { Dices, Globe, Home, Menu, Radio, Search, UserPlus, X } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import { withBase } from "@/lib/base-path";
 
-export function SiteHeader({ lang, t }: { lang: Locale; t: Dictionary }) {
+export function SiteHeader({ lang, t, flags }: { lang: Locale; t: Dictionary; flags: { registrationOpen: boolean; drawOpen: boolean } }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const sub = pathname.replace(/^\/(th|en)/, "");
@@ -17,6 +17,8 @@ export function SiteHeader({ lang, t }: { lang: Locale; t: Dictionary }) {
     { href: `/${lang}`, label: t.nav_home, icon: Home },
     { href: `/${lang}/live`, label: t.nav_live, icon: Radio },
     { href: `/${lang}/search`, label: t.nav_search, icon: Search },
+    ...(flags.registrationOpen ? [{ href: `/${lang}/register`, label: t.nav_register, icon: UserPlus }] : []),
+    ...(flags.drawOpen ? [{ href: `/${lang}/draw`, label: t.nav_draw, icon: Dices }] : []),
   ];
 
   return (
@@ -29,7 +31,7 @@ export function SiteHeader({ lang, t }: { lang: Locale; t: Dictionary }) {
 
         <button
           type="button"
-          className="rounded-lg p-2 text-stone-700 hover:bg-stone-100 md:hidden"
+          className="rounded-lg p-2 text-stone-700 hover:bg-stone-100 lg:hidden"
           aria-label="Menu"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
@@ -38,7 +40,7 @@ export function SiteHeader({ lang, t }: { lang: Locale; t: Dictionary }) {
         </button>
 
         <div
-          className={`${open ? "flex" : "hidden"} absolute inset-x-0 top-full flex-col gap-1 border-b border-stone-200 bg-white px-4 pb-4 md:static md:flex md:flex-row md:items-center md:gap-6 md:border-0 md:bg-transparent md:p-0`}
+          className={`${open ? "flex" : "hidden"} absolute inset-x-0 top-full flex-col gap-1 border-b border-stone-200 bg-white px-4 pb-4 lg:static lg:flex lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:bg-transparent lg:p-0`}
         >
           {links.map((l) => {
             const active = pathname === l.href;
