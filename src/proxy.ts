@@ -7,7 +7,7 @@ const SESSION_COOKIE = "gift_admin"; // keep in sync with lib/auth/session.ts
 
 // Old PHP URLs (backend/*.php) → new admin routes, so bookmarks keep working.
 const LEGACY_ADMIN: Record<string, string> = {
-  "index": "", "group": "/sets", "gif-group": "/sets", "group-sub": "/registrations", "add-gif": "/gifts",
+  "index": "", "group": "/sets", "gif-group": "/sets", "group-sub": "", "add-gif": "/gifts",
   "export": "/export", "users": "/users", "activity-log": "/activity", "backup": "/backup",
   "settings": "/settings", "language": "/language", "auth/login": "/login",
 };
@@ -29,8 +29,7 @@ function legacyBackend(request: NextRequest, rest: string[]) {
 function admin(request: NextRequest, rest: string[]) {
   // Old menus: /admin/groups → main prize sets.
   if (rest[0] === "groups") return redirectTo(request, `/admin/sets${rest[1] ? `/${rest[1]}` : ""}`);
-  // Sub prizes are now drawn by attendees (no sets) — old links go to the draw admin page.
-  if (rest[0] === "sub") return redirectTo(request, "/admin/registrations");
+  if (rest[0] === "sub" || rest[0] === "registrations") return redirectTo(request, "/admin"); // not in this branch
   // Optimistic check only — every page/action re-validates the session on the server.
   const sub = rest.join("/");
   const isPublic = sub === "login" || sub.startsWith("auth/");

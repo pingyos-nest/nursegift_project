@@ -4,11 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Dices, Globe, Home, Menu, Radio, Search, UserPlus, X } from "lucide-react";
+import { Globe, Home, Menu, Radio, Search, X } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n";
 import { withBase } from "@/lib/base-path";
 
-export function SiteHeader({ lang, t, flags }: { lang: Locale; t: Dictionary; flags: { registrationOpen: boolean; drawOpen: boolean } }) {
+export function SiteHeader({ lang, t }: { lang: Locale; t: Dictionary }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const sub = pathname.replace(/^\/(th|en)/, "");
@@ -17,8 +17,6 @@ export function SiteHeader({ lang, t, flags }: { lang: Locale; t: Dictionary; fl
     { href: `/${lang}`, label: t.nav_home, icon: Home },
     { href: `/${lang}/live`, label: t.nav_live, icon: Radio },
     { href: `/${lang}/search`, label: t.nav_search, icon: Search },
-    ...(flags.registrationOpen ? [{ href: `/${lang}/register`, label: t.nav_register, icon: UserPlus }] : []),
-    ...(flags.drawOpen ? [{ href: `/${lang}/draw`, label: t.nav_draw, icon: Dices }] : []),
   ];
 
   return (

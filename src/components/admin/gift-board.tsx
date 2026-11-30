@@ -220,7 +220,7 @@ function WinnerModal({
             บันทึก
           </Button>
         </div>
-        <p className="mt-1 text-xs text-stone-500">กด Enter เพื่อบันทึก · 1 คนได้รับรางวัลสูงสุด 2 ชิ้น (รวมใหญ่+ย่อย)</p>
+        <p className="mt-1 text-xs text-stone-500">กด Enter เพื่อบันทึก · 1 คนได้รับรางวัลสูงสุด 2 ชิ้น</p>
       </form>
 
       <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-stone-700">

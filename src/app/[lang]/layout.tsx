@@ -5,13 +5,6 @@ import { Suspense } from "react";
 import "../globals.css";
 import { getDictionary, isLocale, locales } from "@/lib/i18n";
 import { SiteHeader } from "@/components/site/site-header";
-import { getFlags } from "@/lib/data/registration";
-import type { Dictionary, Locale } from "@/lib/i18n";
-
-/** Register / Draw menus appear only while admin has them switched on. */
-async function HeaderWithFlags({ lang, t }: { lang: Locale; t: Dictionary }) {
-  return <SiteHeader lang={lang} t={t} flags={await getFlags()} />;
-}
 
 const noto = Noto_Sans_Thai({
   subsets: ["thai", "latin"],
@@ -36,8 +29,8 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
   return (
     <html lang={lang} className={noto.variable}>
       <body className="flex min-h-dvh flex-col">
-        <Suspense fallback={<SiteHeader lang={lang} t={t} flags={{ registrationOpen: false, drawOpen: false }} />}>
-          <HeaderWithFlags lang={lang} t={t} />
+        <Suspense>
+          <SiteHeader lang={lang} t={t} />
         </Suspense>
         <main className="flex-1">{children}</main>
         <footer className="py-6 text-center text-xs leading-relaxed text-stone-500">

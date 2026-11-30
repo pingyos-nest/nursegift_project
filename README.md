@@ -82,7 +82,7 @@ Dockerfile                   Production image for Dokploy
 ## Database
 
 MySQL database `gift23`: `group` (prize sets — each set holds main and sub prizes),
-`gif_main`, `user` (main prizes/winners), `gif_sub`, `user_sub` (sub prizes/winners),
+`gif_main`, `user` (main prizes/winners), `gif_sub`, `user_sub`, `registrations` (unused in this branch),
 `settings`, `languages`, `backend_users`, `activity_log`.
 
 - New database: created automatically by `scripts/migrate.mjs` from `db/schema.sql` (`db/seed.sql` = optional sample data for local dev)

@@ -42,17 +42,15 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
     if (ok) act(() => deleteGift(kind, g.id), "ลบสำเร็จ");
   };
 
-  const isMain = kind === "main";
-  const kindLabel = isMain ? "ใหญ่" : "ย่อย";
 
   return (
     <Card
       title={
         <span className="flex items-center gap-2">
-          <KindBadge kind={kind} /> ของรางวัล({isMain ? "ใหญ่" : "ย่อย"})
+          <KindBadge kind={kind} /> ของรางวัล(ใหญ่)
           <span className="text-sm font-normal text-stone-500">
             · {gifts.length.toLocaleString()} รายการ
-            {isMain ? ` · ${groups.length} ชุด` : ` · รวม ${gifts.reduce((n, g) => n + (g.quantity ?? 0), 0).toLocaleString()} ชิ้น`}
+            {` · ${groups.length} ชุด`}
             {" "}· {winners.toLocaleString()} ผู้รับ
           </span>
         </span>
@@ -61,12 +59,13 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setDialog({ type: "add" })}><Plus className="size-4" aria-hidden /> เพิ่มรางวัล</Button>
           <Button variant="secondary" onClick={() => setDialog({ type: "import" })}><FileUp className="size-4" aria-hidden /> นำเข้า Excel</Button>
-          {isMain && <Button variant="secondary" onClick={() => setDialog({ type: "group" })}><FolderPlus className="size-4" aria-hidden /> เพิ่มชุดรางวัล</Button>}
+          <Button variant="secondary" onClick={() => setDialog({ type: "group" })}><FolderPlus className="size-4" aria-hidden /> เพิ่มชุดรางวัล</Button>
         </div>
       }
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {isMain && (
+        {/* set tabs */}
+        {(
           <div className="flex flex-wrap gap-1" role="tablist">
             {(["all", ...groups] as const).map((g) => (
               <button
@@ -100,37 +99,19 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
             <tr>
               <th className="w-16 px-3 py-2 text-center">ลำดับ</th>
               <th className="px-3 py-2">ชื่อของรางวัล</th>
-              {isMain ? (
-                <th className="w-20 px-3 py-2 text-center">ชุดที่</th>
-              ) : (
-                <>
-                  <th className="w-20 px-3 py-2 text-center">จำนวน</th>
-                  <th className="w-20 px-3 py-2 text-center">แจกแล้ว</th>
-                  <th className="w-20 px-3 py-2 text-center">คงเหลือ</th>
-                </>
-              )}
+              <th className="w-20 px-3 py-2 text-center">ชุดที่</th>
               <th className="w-28 px-3 py-2 text-center">จัดการ</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {rows.length === 0 ? (
-              <tr><td colSpan={isMain ? 4 : 6} className="px-3 py-8 text-center text-stone-400">ไม่พบข้อมูล</td></tr>
+              <tr><td colSpan={4} className="px-3 py-8 text-center text-stone-400">ไม่พบข้อมูล</td></tr>
             ) : (
               rows.map((g, i) => (
                 <tr key={g.id} className="hover:bg-stone-50">
                   <td className="px-3 py-2 text-center text-stone-400">{(current - 1) * PAGE_SIZE + i + 1}</td>
                   <td className="px-3 py-2 break-words">{g.giftname}</td>
-                  {isMain ? (
-                    <td className="px-3 py-2 text-center">{g.datagroup}</td>
-                  ) : (
-                    <>
-                      <td className="px-3 py-2 text-center tabular-nums">{g.quantity}</td>
-                      <td className="px-3 py-2 text-center tabular-nums text-stone-500">{g.given}</td>
-                      <td className={`px-3 py-2 text-center font-semibold tabular-nums ${(g.quantity ?? 0) - (g.given ?? 0) > 0 ? "text-green-600" : "text-red-500"}`}>
-                        {Math.max(0, (g.quantity ?? 0) - (g.given ?? 0))}
-                      </td>
-                    </>
-                  )}
+                  <td className="px-3 py-2 text-center">{g.datagroup}</td>
                   <td className="px-3 py-2 text-center">
                     <div className="flex justify-center gap-1">
                       <button onClick={() => setDialog({ type: "edit", gift: g })} title="แก้ไข" aria-label={`แก้ไข ${g.giftname}`} className="rounded-lg p-2 text-stone-500 hover:bg-brand-50 hover:text-brand-600">
@@ -160,7 +141,7 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
       )}
 
       {/* ---- Dialogs ---- */}
-      <Modal open={dialog?.type === "add" || dialog?.type === "edit"} onClose={() => setDialog(null)} title={dialog?.type === "edit" ? "แก้ไขของรางวัล" : `เพิ่มของรางวัล${kindLabel}`}>
+      <Modal open={dialog?.type === "add" || dialog?.type === "edit"} onClose={() => setDialog(null)} title={dialog?.type === "edit" ? "แก้ไขของรางวัล" : "เพิ่มของรางวัล"}>
         {(dialog?.type === "add" || dialog?.type === "edit") && (
           <form
             className="space-y-4"
@@ -168,26 +149,14 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
               const name = String(fd.get("giftname") ?? "");
-              const value = Number(fd.get(isMain ? "datagroup" : "quantity") ?? 0);
+              const value = Number(fd.get("datagroup") ?? 0);
               act(() => (dialog.type === "edit" ? editGift(kind, dialog.gift.id, name, value) : addGift(kind, name, value)));
             }}
           >
             <Field label="ชื่อของรางวัล">
               <input name="giftname" required autoFocus defaultValue={dialog.type === "edit" ? dialog.gift.giftname : ""} className={inputClass} />
             </Field>
-            {!isMain && (
-              <Field label="จำนวน (ชิ้น)" hint={dialog.type === "edit" && dialog.gift.given ? `แจกไปแล้ว ${dialog.gift.given} ชิ้น — ตั้งน้อยกว่านี้ไม่ได้` : "ผู้ร่วมงานจะสุ่มได้จนกว่าจะหมด"}>
-                <input
-                  type="number"
-                  name="quantity"
-                  min={Math.max(1, dialog.type === "edit" ? dialog.gift.given ?? 1 : 1)}
-                  required
-                  defaultValue={dialog.type === "edit" ? dialog.gift.quantity ?? 1 : 1}
-                  className={inputClass}
-                />
-              </Field>
-            )}
-            {isMain && (
+            {(
               <Field label="ชุดที่">
                 <select
                   name="datagroup"
@@ -207,16 +176,10 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
         )}
       </Modal>
 
-      <Modal open={dialog?.type === "import"} onClose={() => setDialog(null)} title={`นำเข้าไฟล์ Excel (รางวัล${kindLabel})`}>
+      <Modal open={dialog?.type === "import"} onClose={() => setDialog(null)} title="นำเข้าไฟล์ Excel">
         <div className="mb-4 rounded-xl bg-stone-50 p-4 text-sm text-stone-600">
-          {isMain ? (
-            <>
-              คอลัมน์ A = ชื่อรางวัล, คอลัมน์ B = ชุดที่ (ชุดที่ยังไม่มีจะถูกสร้างอัตโนมัติ, แถวหัวตารางจะถูกข้าม) ·{" "}
-              <a href={withBase("/gift_template.csv")} download className="inline-flex items-center gap-1 text-brand-600 underline"><Download className="size-3.5" aria-hidden />ดาวน์โหลดแบบฟอร์ม</a>
-            </>
-          ) : (
-            <>คอลัมน์ A = ชื่อรางวัล, คอลัมน์ B = จำนวน (ว่างไว้ = 1 ชิ้น, แถวหัวตารางจะถูกข้าม)</>
-          )}
+          คอลัมน์ A = ชื่อรางวัล, คอลัมน์ B = ชุดที่ (ชุดที่ยังไม่มีจะถูกสร้างอัตโนมัติ, แถวหัวตารางจะถูกข้าม) ·{" "}
+          <a href={withBase("/gift_template.csv")} download className="inline-flex items-center gap-1 text-brand-600 underline"><Download className="size-3.5" aria-hidden />ดาวน์โหลดแบบฟอร์ม</a>
         </div>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); act(() => importGifts(kind, fd), "นำเข้าสำเร็จ"); }}>
           <Field label="เลือกไฟล์ (.xlsx, .xls, .csv — สูงสุด 5MB)">

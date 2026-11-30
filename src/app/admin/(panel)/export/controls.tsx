@@ -4,13 +4,13 @@ import { useRouter } from "next/navigation";
 import { Printer } from "lucide-react";
 import { inputClass } from "@/components/admin/ui";
 
-export function GroupSelect({ tab, groups, value }: { tab: "main" | "sub"; groups: number[]; value: string }) {
+export function GroupSelect({ groups, value }: { groups: number[]; value: string }) {
   const router = useRouter();
   return (
     <select
       aria-label="เลือกชุดรางวัล"
       value={value}
-      onChange={(e) => router.push(`/admin/export?tab=${tab}&datagroup=${e.target.value}`)}
+      onChange={(e) => router.push(`/admin/export?datagroup=${e.target.value}`)}
       className={`${inputClass} w-auto py-1.5`}
     >
       <option value="all">ทั้งหมด</option>

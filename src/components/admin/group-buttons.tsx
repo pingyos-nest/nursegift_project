@@ -12,7 +12,7 @@ export function DeleteGroupButton({ datagroup }: { datagroup: number }) {
   const onClick = async () => {
     const ok = await confirm({
       title: "ลบชุดรางวัล?",
-      message: `ชุดที่ ${datagroup} จะถูกลบ — ของรางวัลใหญ่และย่อยในชุดนี้ยังคงอยู่ และจะกลับมาแสดงเมื่อสร้างชุดนี้ใหม่`,
+      message: `ชุดที่ ${datagroup} จะถูกลบ — ของรางวัลในชุดนี้ยังคงอยู่ และจะกลับมาแสดงเมื่อสร้างชุดนี้ใหม่`,
       confirmLabel: "ลบ",
       danger: true,
     });

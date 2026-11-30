@@ -139,7 +139,7 @@ export function LiveFeed({ t, lang }: { t: Dictionary; lang: Locale }) {
                 className={`relative animate-card-in overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition hover:shadow-md ${fresh ? "animate-glow" : ""}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <KindPill gift={g} label={main ? t.live_main : t.live_sub} setLabel={t.live_set} />
+                  <KindPill gift={g} label={t.live_main} setLabel={t.live_set} />
                   {fresh && (
                     <span className="flex items-center gap-1 rounded-full bg-brand-500 px-2 py-0.5 text-[11px] font-bold text-white">
                       <Sparkles className="size-3" aria-hidden /> {t.live_new_badge}

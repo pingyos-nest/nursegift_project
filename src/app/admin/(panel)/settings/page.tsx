@@ -19,7 +19,6 @@ async function SettingsPageContent() {
         <LiveToggles
           items={[
             ...groups.map((dg) => ({ kind: "main" as const, datagroup: dg, label: `รางวัลใหญ่ ชุดที่ ${dg}`, visible: visible(liveKey("main", dg)) })),
-            { kind: "sub" as const, datagroup: 0, label: "รางวัลย่อย (ผลการสุ่มของผู้ร่วมงาน)", visible: visible(liveKey("sub")) },
           ]}
         />
       </Card>

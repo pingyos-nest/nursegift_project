@@ -6,7 +6,7 @@ import { setLiveVisibility } from "@/actions/admin";
 import { KindBadge } from "@/components/admin/layout-bits";
 import { Switch, useFeedback } from "@/components/admin/ui";
 
-interface Item { kind: "main" | "sub"; datagroup: number; label: string; visible: boolean }
+interface Item { kind: "main"; datagroup: number; label: string; visible: boolean }
 
 export function LiveToggles({ items }: { items: Item[] }) {
   const { toast } = useFeedback();

@@ -67,10 +67,7 @@ export function Empty({ title, desc, icon: Icon = Inbox, children }: { title: st
   );
 }
 
-export function KindBadge({ kind }: { kind: "main" | "sub" }) {
-  return kind === "main" ? (
-    <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-medium text-brand-700">ใหญ่</span>
-  ) : (
-    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700">ย่อย</span>
-  );
+export function KindBadge({ kind }: { kind: "main" }) {
+  void kind;
+  return <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-medium text-brand-700">ใหญ่</span>;
 }

@@ -3,15 +3,15 @@ import type { RowDataPacket } from "mysql2";
 import { pool } from "../db";
 import { decodeEntities, toIso } from "../utils/text";
 
-export type Kind = "main" | "sub";
+/** This branch has main prizes only. */
+export type Kind = "main";
 
 /** A prize set ("ชุดที่ N", table `group`) holds both main and sub prizes. */
 export const TABLES = {
   main: { gift: "gif_main", winner: "user" },
-  sub: { gift: "gif_sub", winner: "user_sub" },
 } as const;
 
-export const KIND_LABEL = { main: "รางวัลใหญ่", sub: "รางวัลย่อย" } as const;
+export const KIND_LABEL = { main: "รางวัลใหญ่" } as const;
 
 async function count(sql: string, params: unknown[] = []): Promise<number> {
   const [rows] = await pool.query<RowDataPacket[]>(sql, params);
@@ -29,23 +29,17 @@ export interface RecentWinner {
 }
 
 export async function getDashboard() {
-  const [mainGifts, subGifts, mainWinners, subWinners, groups, registrations] = await Promise.all([
+  const [mainGifts, mainWinners, groups] = await Promise.all([
     count("SELECT COUNT(*) AS total FROM gif_main"),
-    count("SELECT COUNT(*) AS total FROM gif_sub"),
     count("SELECT COUNT(*) AS total FROM user"),
-    count("SELECT COUNT(*) AS total FROM user_sub"),
     count("SELECT COUNT(*) AS total FROM `group`"),
-    count("SELECT COUNT(*) AS total FROM registrations"),
   ]);
   const [recent] = await pool.query<RowDataPacket[]>(`
-    (SELECT u.name, u.giftname, u.dateCreate, 'main' AS type, g.datagroup
-       FROM user u LEFT JOIN gif_main g ON u.groupId = g.id ORDER BY u.id DESC LIMIT 5)
-    UNION ALL
-    (SELECT us.name, us.giftname, us.dateCreate, 'sub' AS type, NULL AS datagroup
-       FROM user_sub us ORDER BY us.id DESC LIMIT 5)
-    ORDER BY dateCreate DESC LIMIT 8`);
+    SELECT u.name, u.giftname, u.dateCreate, 'main' AS type, g.datagroup
+       FROM user u LEFT JOIN gif_main g ON u.groupId = g.id
+     ORDER BY u.id DESC LIMIT 8`);
   return {
-    mainGifts, subGifts, mainWinners, subWinners, groups, registrations,
+    mainGifts, mainWinners, groups,
     recent: recent.map((r) => ({
       name: r.name,
       giftname: decodeEntities(r.giftname),
@@ -66,7 +60,6 @@ export async function getGroups(): Promise<number[]> {
 export interface SetSummary {
   datagroup: number;
   main: { gifts: number; claimed: number };
-  sub: { gifts: number; claimed: number };
 }
 
 /** Every set with prize / claimed counts for both kinds (for the set picker cards). */
@@ -80,9 +73,9 @@ export async function getSetSummaries(): Promise<SetSummary[]> {
     );
     return new Map(rows.map((r) => [Number(r.datagroup), { gifts: Number(r.gifts), claimed: Number(r.claimed) }]));
   };
-  const [sets, main, sub] = await Promise.all([getGroups(), per("main"), per("sub")]);
+  const [sets, main] = await Promise.all([getGroups(), per("main")]);
   const zero = { gifts: 0, claimed: 0 };
-  return sets.map((dg) => ({ datagroup: dg, main: main.get(dg) ?? zero, sub: sub.get(dg) ?? zero }));
+  return sets.map((dg) => ({ datagroup: dg, main: main.get(dg) ?? zero }));
 }
 
 // ---------- Drawing pages (gif-group.php / group-sub.php) ----------
@@ -152,8 +145,8 @@ export async function getSettings(): Promise<Map<string, string>> {
   }
 }
 
-/** Main prizes: one switch per set. Sub prizes: one switch for the whole pool. */
-export const liveKey = (kind: Kind, datagroup = 0) => (kind === "sub" ? "live_show_sub" : `live_show_main_group_${datagroup}`);
+/** One Live switch per set. */
+export const liveKey = (_kind: Kind, datagroup = 0) => `live_show_main_group_${datagroup}`;
 
 export async function isLiveVisible(kind: Kind, datagroup = 0) {
   return ((await getSettings()).get(liveKey(kind, datagroup)) ?? "1") === "1";
@@ -164,27 +157,19 @@ export async function isLiveVisible(kind: Kind, datagroup = 0) {
 export interface GiftRow {
   id: number;
   giftname: string;
-  datagroup: number | null; // main prizes only
-  quantity: number | null; // sub prizes only (stock)
-  given: number | null; // sub prizes only
+  datagroup: number | null;
 }
 
-export async function getAllGifts(kind: Kind): Promise<GiftRow[]> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    kind === "main"
-      ? "SELECT id, giftname, datagroup, NULL AS quantity, NULL AS given FROM gif_main ORDER BY datagroup ASC, id DESC"
-      : `SELECT g.id, g.giftname, NULL AS datagroup, g.quantity, COUNT(u.id) AS given
-           FROM gif_sub g LEFT JOIN user_sub u ON u.groupId = g.id GROUP BY g.id ORDER BY g.id DESC`,
-  );
+export async function getAllGifts(): Promise<GiftRow[]> {
+  const [rows] = await pool.query<RowDataPacket[]>("SELECT id, giftname, datagroup FROM gif_main ORDER BY datagroup ASC, id DESC");
   const n = (v: unknown) => (v == null ? null : Number(v));
-  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup), quantity: n(r.quantity), given: n(r.given) }));
+  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup) }));
 }
 
 // ---------- Export (export.php) ----------
 
 export interface ExportRow {
   name: string;
-  fullname: string | null; // from registrations (sub prize draw)
   giftname: string;
   datagroup: number | null;
   dateCreate: string | null;
@@ -192,22 +177,17 @@ export interface ExportRow {
 
 export async function getExportRows(kind: Kind, datagroup: number | "all" = "all"): Promise<ExportRow[]> {
   const t = TABLES[kind];
-  // Sub prizes have no sets any more.
-  const bySet = kind === "main" && datagroup !== "all";
+  const bySet = datagroup !== "all";
   const filter = bySet ? "WHERE g.datagroup = ?" : "";
-  const order = kind === "main" && !bySet ? "g.datagroup ASC, u.dateCreate DESC" : "u.dateCreate DESC";
+  const order = bySet ? "u.dateCreate DESC" : "g.datagroup ASC, u.dateCreate DESC";
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT u.name, r.fullname, COALESCE(NULLIF(g.giftname, ''), u.giftname) AS giftname,
-            ${kind === "main" ? "g.datagroup" : "NULL"} AS datagroup, u.dateCreate
-       FROM ${t.winner} u
-       LEFT JOIN ${t.gift} g ON u.groupId = g.id
-       LEFT JOIN registrations r ON r.code = u.name
+    `SELECT u.name, COALESCE(NULLIF(g.giftname, ''), u.giftname) AS giftname, g.datagroup, u.dateCreate
+       FROM ${t.winner} u LEFT JOIN ${t.gift} g ON u.groupId = g.id
        ${filter} ORDER BY ${order}`,
     bySet ? [datagroup] : [],
   );
   return rows.map((r) => ({
     name: r.name,
-    fullname: r.fullname ?? null,
     giftname: decodeEntities(r.giftname),
     datagroup: r.datagroup == null ? null : Number(r.datagroup),
     dateCreate: toIso(r.dateCreate),
@@ -275,12 +255,10 @@ export async function getLanguageRows(code: "th" | "en"): Promise<Record<string,
 // ---------- Backup (backup.php) ----------
 
 export async function getBackupCounts() {
-  const [groups, gifts, winners, subGifts, subWinners] = await Promise.all([
+  const [groups, gifts, winners] = await Promise.all([
     count("SELECT COUNT(*) AS total FROM `group`"),
     count("SELECT COUNT(*) AS total FROM gif_main"),
     count("SELECT COUNT(*) AS total FROM user"),
-    count("SELECT COUNT(*) AS total FROM gif_sub"),
-    count("SELECT COUNT(*) AS total FROM user_sub"),
   ]);
-  return { groups, gifts, winners, subGifts, subWinners };
+  return { groups, gifts, winners };
 }

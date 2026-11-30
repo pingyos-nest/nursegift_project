@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  ChevronDown, Dices, Download, ExternalLink, FileSpreadsheet, History, Home, Languages,
+  ChevronDown, Download, ExternalLink, FileSpreadsheet, History, Home, Languages,
   LogOut, Menu, Settings, ShieldCheck, Trophy, Users, Wrench, X, type LucideIcon,
 } from "lucide-react";
 import { withBase } from "@/lib/base-path";
@@ -15,7 +15,6 @@ interface NavLink { href: string; label: string; icon: LucideIcon }
 const MAIN: NavLink[] = [
   { href: "/admin", label: "หน้าหลัก", icon: Home },
   { href: "/admin/sets", label: "รางวัลใหญ่", icon: Trophy },
-  { href: "/admin/registrations", label: "ลงทะเบียน/สุ่ม", icon: Dices },
   { href: "/admin/gifts", label: "จัดการรางวัล", icon: Wrench },
   { href: "/admin/export", label: "ส่งออกข้อมูล", icon: FileSpreadsheet },
 ];

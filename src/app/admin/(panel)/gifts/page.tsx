@@ -9,16 +9,12 @@ export const metadata = { title: "จัดการของรางวัล"
 
 async function GiftsPageContent() {
   await getCurrentUser();
-  const [mainGifts, subGifts, groups, mainWinners, subWinners] = await Promise.all([
-    getAllGifts("main"), getAllGifts("sub"), getGroups(), countWinners("main"), countWinners("sub"),
-  ]);
+  const [mainGifts, groups, mainWinners] = await Promise.all([getAllGifts(), getGroups(), countWinners("main")]);
 
   return (
     <>
       <PageHeader title="จัดการของรางวัล" subtitle="Manage Prizes and Categories" />
       <GiftManager kind="main" gifts={mainGifts} groups={groups} winners={mainWinners} />
-      <div className="h-8" />
-      <GiftManager kind="sub" gifts={subGifts} groups={groups} winners={subWinners} />
     </>
   );
 }

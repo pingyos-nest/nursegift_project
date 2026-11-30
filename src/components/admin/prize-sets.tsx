@@ -24,7 +24,7 @@ function Progress({ label, icon: Icon, claimed, gifts, bar, text }: { label: str
   );
 }
 
-/** Set picker: every set holds รางวัลใหญ่ + รางวัลย่อย. */
+/** Set picker. */
 export async function PrizeSetList() {
   await getCurrentUser();
   const sets = await getSetSummaries();
@@ -32,7 +32,7 @@ export async function PrizeSetList() {
 
   return (
     <>
-      <PageHeader title="ชุดรางวัลใหญ่" subtitle="เลือกชุดเพื่อบันทึกผู้โชคดี (รางวัลย่อยให้ผู้ร่วมงานสุ่มเองที่เมนูลงทะเบียน/สุ่ม)" actions={<AddGroupButton next={next} />} />
+      <PageHeader title="ชุดรางวัลใหญ่" subtitle="เลือกชุดเพื่อบันทึกผู้โชคดี" actions={<AddGroupButton next={next} />} />
       {sets.length === 0 ? (
         <Empty title="ยังไม่มีชุดรางวัล" desc="กด “เพิ่มชุดรางวัล” หรือนำเข้าไฟล์ Excel ในหน้าจัดการรางวัล" icon={Layers}>
           <Link href="/admin/gifts" className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium hover:bg-stone-50">

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import PageSkeleton from "./loading";
 import Link from "next/link";
-import { ArrowRight, Dices, UserPlus, ExternalLink, FileSpreadsheet, Gift, Layers, PartyPopper, Trophy, Users, Wrench } from "lucide-react";
+import { ArrowRight, ExternalLink, FileSpreadsheet, Gift, Layers, PartyPopper, Trophy, Users, Wrench } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/guard";
 import { getDashboard } from "@/lib/data/admin";
 import { Card, Empty, KindBadge, Stat } from "@/components/admin/layout-bits";
@@ -12,7 +12,6 @@ export const metadata = { title: "หน้าหลัก" };
 
 const QUICK = [
   { href: "/admin/sets", title: "รางวัลใหญ่", desc: "เลือกชุด แล้วกรอกรหัสผู้โชคดี", icon: Trophy, tone: "bg-brand-50 text-brand-600" },
-  { href: "/admin/registrations", title: "ลงทะเบียน/สุ่ม", desc: "เปิด-ปิด และดูผลรางวัลย่อย", icon: Dices, tone: "bg-sky-50 text-sky-600" },
   { href: "/admin/gifts", title: "จัดการรางวัล", desc: "เพิ่ม/ลบ/แก้ไข/นำเข้า", icon: Wrench, tone: "bg-stone-100 text-stone-700" },
   { href: "/admin/export", title: "ส่งออกข้อมูล", desc: "CSV / พิมพ์", icon: FileSpreadsheet, tone: "bg-green-50 text-green-600" },
 ];
@@ -28,13 +27,10 @@ async function DashboardPageContent() {
         <p className="mt-1 opacity-90">ระบบจัดการของรางวัล</p>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">
         <Stat label="รางวัล(ใหญ่)" value={d.mainGifts} tone="brand" icon={Trophy} />
         <Stat label="ชุดรางวัล" value={d.groups} icon={Layers} />
         <Stat label="ผู้โชคดี(ใหญ่)" value={d.mainWinners} tone="green" icon={Users} />
-        <Stat label="รางวัล(ย่อย)" value={d.subGifts} tone="sky" icon={Gift} />
-        <Stat label="ผู้โชคดี(ย่อย)" value={d.subWinners} tone="green" icon={Users} />
-        <Stat label="ผู้ลงทะเบียน" value={d.registrations} icon={UserPlus} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5">

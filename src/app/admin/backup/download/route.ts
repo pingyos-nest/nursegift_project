@@ -2,7 +2,7 @@ import { pool } from "@/lib/db";
 import { getSession } from "@/lib/auth/session";
 import { logActivity } from "@/lib/data/activity";
 
-/** Port of backup.php (action=backup). Same JSON shape, plus gif_sub/user_sub. */
+/** Port of backup.php (action=backup). Same JSON shape as the PHP version. */
 export async function GET() {
   const user = (await getSession()).user;
   if (user?.role !== "admin") return new Response("Forbidden", { status: 403 });
@@ -14,9 +14,6 @@ export async function GET() {
     gif_main: await q("SELECT * FROM gif_main"),
     group: await q("SELECT * FROM `group`"),
     user: await q("SELECT * FROM user"),
-    gif_sub: await q("SELECT * FROM gif_sub"),
-    user_sub: await q("SELECT * FROM user_sub"),
-    registrations: await q("SELECT * FROM registrations"),
     created_at: stamp,
     created_by: user.email,
   };

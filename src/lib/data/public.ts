@@ -3,7 +3,7 @@ import type { RowDataPacket } from "mysql2";
 import { pool } from "../db";
 import { decodeEntities } from "../utils/text";
 
-export type GiftType = "main" | "sub";
+export type GiftType = "main";
 
 export interface Gift {
   key: string; // unique across both tables, e.g. "12_main"
@@ -58,7 +58,7 @@ export async function getLiveGifts(limit = 50): Promise<Gift[]> {
 
   const results: Gift[] = [];
 
-  // Main prizes can be hidden per set; sub prizes (attendee draw) with one switch.
+  // Each set can be hidden from the Live page (admin → ตั้งค่าการแสดงผล).
   const [groupRows] = await pool.query<RowDataPacket[]>("SELECT DISTINCT datagroup FROM `group`");
   const visibleSets = groupRows
     .map((g) => Number(g.datagroup))
@@ -72,31 +72,19 @@ export async function getLiveGifts(limit = 50): Promise<Gift[]> {
     );
     results.push(...rows.map(toGift));
   }
-  if ((settings.get("live_show_sub") ?? "1") === "1") {
-    const [rows] = await pool.query<GiftRow[]>(
-      "SELECT id, name, giftname, dateCreate, NULL AS datagroup, 'sub' AS gift_type FROM user_sub ORDER BY id DESC LIMIT ?",
-      [limit],
-    );
-    results.push(...rows.map(toGift));
-  }
 
   return results.sort(newestFirst).slice(0, limit);
 }
 
 /** Port of livedata/search_api.php — search both prize tables by name/number. */
 export async function searchGifts(keyword: string, limit = 10): Promise<Gift[]> {
-  const like = `%${keyword}%`;
-  const [[main], [sub]] = await Promise.all([
-    pool.query<GiftRow[]>(
-      "SELECT id, name, giftname, dateCreate, 'main' AS gift_type FROM `user` WHERE name LIKE ? ORDER BY id DESC LIMIT ?",
-      [like, limit],
-    ),
-    pool.query<GiftRow[]>(
-      "SELECT id, name, giftname, dateCreate, 'sub' AS gift_type FROM `user_sub` WHERE name LIKE ? ORDER BY id DESC LIMIT ?",
-      [like, limit],
-    ),
-  ]);
-  return [...main, ...sub].map(toGift).sort(newestFirst).slice(0, limit);
+  const [rows] = await pool.query<GiftRow[]>(
+    `SELECT u.id, u.name, u.giftname, u.dateCreate, g.datagroup, 'main' AS gift_type
+       FROM \`user\` u LEFT JOIN gif_main g ON u.groupId = g.id
+      WHERE u.name LIKE ? ORDER BY u.id DESC LIMIT ?`,
+    [`%${keyword}%`, limit],
+  );
+  return rows.map(toGift);
 }
 
 export const MIN_SEARCH_LENGTH = 4;
