@@ -1,5 +1,6 @@
 import "server-only";
 import { randomInt } from "node:crypto";
+import { connection } from "next/server";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../db";
 import { decodeEntities, toIso } from "../utils/text";
@@ -10,6 +11,9 @@ export const FLAG_KEYS = { registrationOpen: "registration_open", drawOpen: "sub
 export type FlagName = keyof typeof FLAG_KEYS;
 
 export async function getFlags(): Promise<Record<FlagName, boolean>> {
+  // Admin switches change at any time: always read at request time, never at build
+  // (there is no database during `next build` in Docker).
+  await connection();
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT setting_key, setting_value FROM settings WHERE setting_key IN (?, ?)",
