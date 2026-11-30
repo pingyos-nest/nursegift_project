@@ -1,23 +1,62 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CreditCard, Dices, Gift, Info, Loader2, PartyPopper, RotateCcw } from "lucide-react";
 import type { Dictionary } from "@/lib/i18n";
 import { withBase } from "@/lib/base-path";
 
 type Result = { code: string; fullname: string; giftname: string; already: boolean };
-const SHUFFLE_MS = 2200;
+
+// Reel geometry
+const CARD_W = 128; // px
+const GAP = 12;
+const STEP = CARD_W + GAP;
+const REEL_LEN = 48; // cards in the strip
+const WIN_INDEX = 40; // where the prize is placed (far enough for a long spin)
+const SPIN_MS = 5200;
+const REVEAL_DELAY_MS = 900; // pause on the winning card before the result screen
+
+function shuffled<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * Strip of prize names with `winner` at WIN_INDEX. Shuffled only for a spin — the idle strip
+ * is rendered on the server too, so it must be deterministic (no hydration mismatch).
+ */
+function buildReel(names: string[], winner?: string): string[] {
+  const pool = names.length ? names : ["?"];
+  const reel: string[] = [];
+  while (reel.length < REEL_LEN) reel.push(...(winner ? shuffled(pool) : pool));
+  reel.length = REEL_LEN;
+  if (winner) reel[WIN_INDEX] = winner;
+  return reel;
+}
 
 export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; names: string[] }) {
   const [code, setCode] = useState("");
-  const [phase, setPhase] = useState<"idle" | "drawing" | "done">("idle");
-  const [shuffle, setShuffle] = useState(names[0] ?? "");
+  const [phase, setPhase] = useState<"idle" | "loading" | "spinning" | "landed" | "done">("idle");
+  const [reel, setReel] = useState<string[]>(() => buildReel(names));
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<{ text: string; register?: boolean } | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const viewport = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  useEffect(() => () => clearInterval(timer.current), []);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  // Idle: centre the strip on the first card so the line sits on a card.
+  useEffect(() => {
+    if (phase !== "idle" || !strip.current || !viewport.current) return;
+    strip.current.style.transition = "none";
+    strip.current.style.transform = `translateX(${viewport.current.clientWidth / 2 - CARD_W / 2 - STEP * 2}px)`;
+  }, [phase, reel]);
 
   const messages: Record<string, string> = {
     not_registered: t.draw_error_not_registered,
@@ -27,42 +66,79 @@ export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; name
     rate_limited: t.form_error_rate_limited,
   };
 
+  function spinTo(data: Result) {
+    const el = strip.current;
+    const vp = viewport.current;
+    if (!el || !vp) {
+      setResult(data);
+      setPhase("done");
+      return;
+    }
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const duration = reduceMotion ? 600 : SPIN_MS;
+    // Land somewhere inside the winning card (not always dead-centre) so it feels natural.
+    const jitter = (Math.random() - 0.5) * CARD_W * 0.6;
+    const target = vp.clientWidth / 2 - (WIN_INDEX * STEP + CARD_W / 2) + jitter;
+
+    setReel(buildReel(names, data.giftname));
+    setPhase("spinning");
+    // Wait for the new strip to render, then animate from the start position.
+    requestAnimationFrame(() => {
+      el.style.transition = "none";
+      el.style.transform = `translateX(${vp.clientWidth / 2 - CARD_W / 2}px)`;
+      void el.offsetWidth; // flush so the transition starts from here
+      el.style.transition = `transform ${duration}ms cubic-bezier(0.08, 0.82, 0.17, 1)`;
+      el.style.transform = `translateX(${target}px)`;
+    });
+    timers.current.push(
+      setTimeout(() => setPhase("landed"), duration),
+      setTimeout(() => {
+        setResult(data);
+        setPhase("done");
+      }, duration + REVEAL_DELAY_MS),
+    );
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!code.trim()) return;
     setError(null);
-    setPhase("drawing");
-    const pool = names.length ? names : ["🎁"];
-    let i = 0;
-    timer.current = setInterval(() => setShuffle(pool[i++ % pool.length]), 90);
-    const started = Date.now();
+    setPhase("loading");
     try {
+      // The server picks the prize; the reel only animates the result it returns.
       const res = await fetch(withBase("/api/draw"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
       });
       const data = await res.json();
-      // Let the shuffle run a moment for a fresh draw; show stored results straight away.
-      if (data.ok && !data.already) await new Promise((r) => setTimeout(r, Math.max(0, SHUFFLE_MS - (Date.now() - started))));
-      clearInterval(timer.current);
-      if (data.ok) {
-        setResult(data);
-        setPhase("done");
-      } else {
+      if (!data.ok) {
         setError({ text: messages[data.error] ?? t.search_error_generic, register: data.error === "not_registered" });
         setPhase("idle");
+      } else if (data.already) {
+        setResult(data); // already drawn → show the stored result straight away
+        setPhase("done");
+      } else {
+        spinTo(data);
       }
     } catch {
-      clearInterval(timer.current);
       setError({ text: t.search_error_connection });
       setPhase("idle");
     }
   }
 
+  function reset() {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    setResult(null);
+    setCode("");
+    setReel(buildReel(names));
+    setPhase("idle");
+  }
+
   if (phase === "done" && result) {
     return (
-      <div className="animate-spotlight rounded-3xl bg-gradient-to-br from-brand-500 to-brand-700 p-8 text-center text-white shadow-xl">
+      <div className="mx-auto max-w-md animate-spotlight rounded-3xl bg-gradient-to-br from-brand-500 to-brand-700 p-8 text-center text-white shadow-xl">
         <PartyPopper className="mx-auto size-12" aria-hidden />
         {result.already && (
           <p className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-sm">
@@ -77,55 +153,103 @@ export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; name
           <p className="font-medium">{result.fullname}</p>
           <p className="text-sm tracking-wider opacity-80">{t.register_code} {result.code}</p>
         </div>
-        <button
-          onClick={() => { setPhase("idle"); setResult(null); setCode(""); }}
-          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-medium text-brand-700 hover:bg-brand-50"
-        >
+        <button onClick={reset} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-medium text-brand-700 hover:bg-brand-50">
           <RotateCcw className="size-4" aria-hidden /> {t.draw_again}
         </button>
       </div>
     );
   }
 
-  const drawing = phase === "drawing";
+  const busy = phase !== "idle";
   return (
-    <form onSubmit={onSubmit} className="space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
-      <div className={`flex h-28 items-center justify-center rounded-2xl text-center transition ${drawing ? "bg-brand-50" : "bg-stone-50"}`}>
-        {drawing ? (
-          <p className="px-4 text-2xl font-bold text-brand-600 break-words">{shuffle}</p>
-        ) : (
-          <Dices className="size-14 text-brand-500" aria-hidden />
+    <div className="space-y-5">
+      <PrizeReel reel={reel} viewport={viewport} strip={strip} landed={phase === "landed"} spinning={phase === "spinning"} />
+
+      <form onSubmit={onSubmit} className="mx-auto max-w-md space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+        <label className="block">
+          <span className="sr-only">{t.register_code}</span>
+          <span className="relative block">
+            <CreditCard className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-stone-400" aria-hidden />
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              maxLength={50}
+              inputMode="numeric"
+              autoComplete="off"
+              disabled={busy}
+              placeholder={t.draw_code_placeholder}
+              className="w-full rounded-xl border border-stone-300 bg-white py-3.5 pl-11 pr-4 text-center text-2xl tracking-widest outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
+            />
+          </span>
+        </label>
+        {error && (
+          <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-red-700">
+            <p className="flex items-center gap-2"><AlertCircle className="size-5 shrink-0" aria-hidden /> {error.text}</p>
+            {error.register && (
+              <Link href={`/${lang}/register`} className="mt-2 inline-block font-medium underline">{t.nav_register}</Link>
+            )}
+          </div>
         )}
+        <button disabled={busy || !code.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 py-3.5 text-lg font-semibold text-white transition hover:bg-brand-600 disabled:opacity-60">
+          {busy ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Dices className="size-5" aria-hidden />}
+          {busy ? t.draw_drawing : t.draw_submit}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function PrizeReel({
+  reel, viewport, strip, spinning, landed,
+}: {
+  reel: string[];
+  viewport: React.RefObject<HTMLDivElement | null>;
+  strip: React.RefObject<HTMLDivElement | null>;
+  spinning: boolean;
+  landed: boolean;
+}) {
+  const cards = useMemo(() => reel.map((name, i) => ({ name, i })), [reel]);
+  return (
+    <div
+      ref={viewport}
+      aria-hidden
+      className="relative overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-b from-white to-stone-50 py-5 shadow-sm"
+    >
+      {/* Centre line + markers */}
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 z-20 -translate-x-1/2">
+        <div className="absolute left-1/2 top-0 size-0 -translate-x-1/2 border-x-[10px] border-t-[12px] border-x-transparent border-t-brand-500" />
+        {/* The line fades out once the reel stops so it doesn't cover the winning card's text */}
+        <div className={`mx-auto h-full w-1 rounded-full bg-brand-500 shadow-[0_0_8px_rgba(255,106,0,0.5)] transition-opacity duration-300 ${landed ? "opacity-0" : "opacity-100"}`} />
+        <div className="absolute bottom-0 left-1/2 size-0 -translate-x-1/2 border-x-[10px] border-b-[12px] border-x-transparent border-b-brand-500" />
       </div>
-      <label className="block">
-        <span className="sr-only">{t.register_code}</span>
-        <span className="relative block">
-          <CreditCard className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-stone-400" aria-hidden />
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            required
-            maxLength={50}
-            inputMode="numeric"
-            autoComplete="off"
-            disabled={drawing}
-            placeholder={t.draw_code_placeholder}
-            className="w-full rounded-xl border border-stone-300 bg-white py-3.5 pl-11 pr-4 text-center text-2xl tracking-widest outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
-          />
-        </span>
-      </label>
-      {error && (
-        <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-red-700">
-          <p className="flex items-center gap-2"><AlertCircle className="size-5 shrink-0" aria-hidden /> {error.text}</p>
-          {error.register && (
-            <Link href={`/${lang}/register`} className="mt-2 inline-block font-medium underline">{t.nav_register}</Link>
-          )}
-        </div>
-      )}
-      <button disabled={drawing || !code.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 py-3.5 text-lg font-semibold text-white transition hover:bg-brand-600 disabled:opacity-60">
-        {drawing ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Dices className="size-5" aria-hidden />}
-        {drawing ? t.draw_drawing : t.draw_submit}
-      </button>
-    </form>
+      {/* Edge fades */}
+      <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-16 bg-gradient-to-r from-white to-transparent sm:w-24" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-16 bg-gradient-to-l from-white to-transparent sm:w-24" />
+
+      <div ref={strip} className="flex will-change-transform" style={{ gap: GAP }}>
+        {cards.map(({ name, i }) => {
+          const isWinner = landed && i === WIN_INDEX;
+          return (
+            <div
+              key={i}
+              style={{ width: CARD_W }}
+              className={`flex h-32 shrink-0 flex-col items-center justify-center gap-2 rounded-xl border px-3 text-center transition duration-300 ${
+                isWinner
+                  ? "z-10 scale-110 border-brand-500 bg-brand-500 text-white shadow-lg"
+                  : landed
+                    ? "border-stone-200 bg-white opacity-40"
+                    : "border-stone-200 bg-white"
+              } ${spinning ? "blur-[0.3px]" : ""}`}
+            >
+              <span className={`flex size-10 items-center justify-center rounded-full ${isWinner ? "bg-white/20" : "bg-brand-50 text-brand-600"}`}>
+                <Gift className="size-5" />
+              </span>
+              <span className="line-clamp-2 text-sm font-semibold leading-tight">{name}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

@@ -21,7 +21,7 @@ export default async function DrawPage({ params }: PageProps<"/[lang]/draw">) {
   return (
     <>
       <PageHero title={t.draw_title} subtitle={t.draw_subtitle} />
-      <section className="mx-auto max-w-md px-4 pb-16">
+      <section className="mx-auto max-w-3xl px-4 pb-16">
         <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl bg-stone-200/70" />}>
           <Gate t={t} lang={lang} />
         </Suspense>
