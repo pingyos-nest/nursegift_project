@@ -5,6 +5,7 @@ import { Gift as GiftIcon, Info, Loader2, PartyPopper, Search, SearchX, Triangle
 import type { Dictionary } from "@/lib/i18n";
 import type { Gift } from "@/lib/data/public";
 import { withBase } from "@/lib/base-path";
+import Image from "next/image";
 
 const MIN_LENGTH = 4;
 const DEBOUNCE_MS = 500;
@@ -104,6 +105,9 @@ export function SearchBox({ t }: { t: Dictionary }) {
             </h2>
             {result.items.map((g) => (
               <article key={g.key} className="animate-card-in rounded-2xl border border-brand-100 bg-white p-5 text-center shadow-sm">
+                {g.imageUrl && (
+                  <Image src={g.imageUrl} alt={g.giftname} width={320} height={240} unoptimized className="mx-auto mb-4 aspect-[4/3] w-full max-w-xs rounded-xl object-cover" />
+                )}
                 <p className="text-xl font-semibold break-words">{g.name}</p>
                 <p className="mt-1 flex items-center justify-center gap-1.5 text-brand-700 break-words"><GiftIcon className="size-4 shrink-0" aria-hidden />{g.giftname}</p>
               </article>

@@ -6,6 +6,8 @@ import { CheckCircle2, CircleDashed, Clock, Eye, EyeOff, Gift, Loader2, Save, Se
 import type { GiftWithCount, Kind, WinnerRecord } from "@/lib/data/admin";
 import { addWinner, deleteWinner, fetchWinners, setLiveVisibility } from "@/actions/admin";
 import { formatDate } from "@/lib/utils/text";
+import { giftImageUrl } from "@/lib/gift-image-url";
+import Image from "next/image";
 import { Button, Modal, Switch, inputClass, useFeedback } from "./ui";
 
 type Status = "all" | "empty" | "claimed";
@@ -104,12 +106,17 @@ export function GiftBoard({ kind, datagroup, gifts, liveVisible }: { kind: Kind;
               <button
                 key={g.id}
                 onClick={() => setSelected(g)}
-                className={`group flex min-h-32 flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100 ${
+                className={`group flex min-h-32 flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100 ${
                   claimed ? "border-green-200 bg-green-50/60" : "border-stone-200 bg-white hover:border-brand-500"
                 }`}
               >
+                {g.imageV ? (
+                  <div className="relative -mx-4 -mt-4 mb-3 aspect-[4/3] bg-stone-100">
+                    <Image src={giftImageUrl(kind, g.id, g.imageV)!} alt="" fill unoptimized sizes="240px" className={`object-cover ${claimed ? "opacity-70" : ""}`} />
+                  </div>
+                ) : null}
                 <div className="flex items-start gap-2">
-                  <Gift className={`mt-0.5 size-4 shrink-0 ${claimed ? "text-green-600" : "text-brand-500"}`} aria-hidden />
+                  {!g.imageV && <Gift className={`mt-0.5 size-4 shrink-0 ${claimed ? "text-green-600" : "text-brand-500"}`} aria-hidden />}
                   <p className="font-medium leading-snug break-words">{g.giftname}</p>
                 </div>
                 <span
@@ -190,9 +197,13 @@ function WinnerModal({
   return (
     <Modal open onClose={onClose} title="บันทึกผู้โชคดี" size="lg">
       <div className="mb-5 flex items-center gap-3 rounded-xl bg-brand-50 p-4">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600">
-          <Gift className="size-6" aria-hidden />
-        </span>
+        {gift.imageV ? (
+          <Image src={giftImageUrl(kind, gift.id, gift.imageV)!} alt="" width={88} height={88} unoptimized className="size-22 shrink-0 rounded-xl object-cover ring-1 ring-brand-100" />
+        ) : (
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white text-brand-600">
+            <Gift className="size-6" aria-hidden />
+          </span>
+        )}
         <div className="min-w-0">
           <p className="text-lg font-semibold break-words">{gift.giftname}</p>
           <p className="text-xs text-stone-500">รหัสรางวัล #{gift.id}</p>

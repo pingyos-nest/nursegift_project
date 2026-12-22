@@ -6,11 +6,12 @@ import * as XLSX from "xlsx";
 import { pool } from "@/lib/db";
 import { getCurrentUser, requireAdmin } from "@/lib/auth/guard";
 import { logActivity } from "@/lib/data/activity";
+import { deleteGiftImage, MAX_IMAGE_BYTES, saveGiftImage } from "@/lib/data/images";
 import { getWinnersForGift, KIND_LABEL, liveKey, TABLES, type Kind, type WinnerRecord } from "@/lib/data/admin";
 import { locales } from "@/lib/i18n";
 import { fallback } from "@/lib/i18n/fallback";
 
-export type ActionResult = { ok: true; message?: string } | { ok: false; message: string; code?: string };
+export type ActionResult = { ok: true; message?: string; id?: number } | { ok: false; message: string; code?: string };
 
 const MAX_PRIZES_PER_PERSON = 2;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -45,10 +46,10 @@ export async function addGift(kind: Kind, giftname: string, value: number): Prom
     const name = giftname.trim();
     const n = toInt(value); // set number (ชุดที่)
     if (!isKind(kind) || !name || n <= 0) return fail("ข้อมูลไม่ครบถ้วน");
-    await pool.query("INSERT INTO gif_main (giftname, datagroup) VALUES (?, ?)", [name, n]);
+    const [res] = await pool.query<ResultSetHeader>("INSERT INTO gif_main (giftname, datagroup) VALUES (?, ?)", [name, n]);
     await logActivity(user.email, "add_gift", `เพิ่มรางวัลใหญ่: ${name} (ชุด ${n})`);
     refreshAdmin();
-    return { ok: true, message: "เพิ่มข้อมูลสำเร็จ" };
+    return { ok: true, message: "เพิ่มข้อมูลสำเร็จ", id: res.insertId };
   });
 }
 
@@ -70,6 +71,7 @@ export async function deleteGift(kind: Kind, id: number): Promise<ActionResult> 
     const user = await getCurrentUser();
     if (!isKind(kind) || toInt(id) <= 0) return fail("ID ไม่ถูกต้อง");
     await pool.query(`DELETE FROM ${TABLES[kind].gift} WHERE id = ?`, [id]);
+    await deleteGiftImage(kind, toInt(id));
     await logActivity(user.email, "delete_gift", `ลบรางวัล ID: ${id}`);
     refreshAdmin();
     return { ok: true, message: "ลบสำเร็จ" };
@@ -395,5 +397,39 @@ export async function restoreBackup(formData: FormData): Promise<ActionResult> {
     await logActivity(me.email, "restore_backup", summary);
     refreshAdmin();
     return { ok: true, message: `กู้คืนข้อมูลสำเร็จ! (${summary})` };
+  });
+}
+
+// ============ Prize pictures ============
+
+export async function uploadGiftImage(kind: Kind, id: number, formData: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const user = await getCurrentUser();
+    const giftId = toInt(id);
+    if (!isKind(kind) || giftId <= 0) return fail("ข้อมูลไม่ถูกต้อง");
+    const file = formData.get("image");
+    if (!(file instanceof File) || file.size === 0) return fail("กรุณาเลือกรูปภาพ");
+    if (file.size > MAX_IMAGE_BYTES) return fail("รูปมีขนาดใหญ่เกินไป (สูงสุด 5MB)");
+    const [exists] = await pool.query<RowDataPacket[]>(`SELECT giftname FROM ${TABLES[kind].gift} WHERE id = ?`, [giftId]);
+    if (!exists.length) return fail("ไม่พบของรางวัล");
+    try {
+      await saveGiftImage(kind, giftId, new Uint8Array(await file.arrayBuffer()));
+    } catch {
+      return fail("ไฟล์นี้ไม่ใช่รูปภาพที่รองรับ (ใช้ JPG, PNG, WebP, GIF หรือ HEIC)");
+    }
+    await logActivity(user.email, "upload_gift_image", `รูปรางวัล: ${exists[0].giftname}`);
+    refreshAdmin();
+    return { ok: true, message: "อัปโหลดรูปแล้ว" };
+  });
+}
+
+export async function removeGiftImage(kind: Kind, id: number): Promise<ActionResult> {
+  return run(async () => {
+    const user = await getCurrentUser();
+    if (!isKind(kind) || toInt(id) <= 0) return fail("ข้อมูลไม่ถูกต้อง");
+    await deleteGiftImage(kind, toInt(id));
+    await logActivity(user.email, "remove_gift_image", `ลบรูปรางวัล ID: ${id}`);
+    refreshAdmin();
+    return { ok: true, message: "ลบรูปแล้ว" };
   });
 }

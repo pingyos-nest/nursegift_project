@@ -2,6 +2,7 @@ import "server-only";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../db";
 import { decodeEntities, toIso } from "../utils/text";
+import { IMAGE_V, imageJoin } from "./images";
 
 /** This branch has main prizes only. */
 export type Kind = "main";
@@ -84,6 +85,7 @@ export interface GiftWithCount {
   id: number;
   giftname: string;
   userCount: number;
+  imageV: number | null; // picture version, null = no picture
 }
 
 export interface GiftStats {
@@ -97,14 +99,15 @@ export interface GiftStats {
 export async function getGiftsWithCounts(kind: Kind, datagroup: number): Promise<GiftWithCount[]> {
   const t = TABLES[kind];
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT g.id, g.giftname, COUNT(u.id) AS userCount
+    `SELECT g.id, g.giftname, COUNT(u.id) AS userCount, ${IMAGE_V}
        FROM ${t.gift} g LEFT JOIN ${t.winner} u ON g.id = u.groupId
+       ${imageJoin(kind, "g")}
       WHERE g.datagroup = ?
-      GROUP BY g.id
+      GROUP BY g.id, gi.updated_at
       ORDER BY (COUNT(u.id) > 0) ASC, g.id ASC`,
     [datagroup],
   );
-  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), userCount: Number(r.userCount) }));
+  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), userCount: Number(r.userCount), imageV: r.img_v == null ? null : Number(r.img_v) }));
 }
 
 export async function getGiftStats(kind: Kind, datagroup: number): Promise<GiftStats> {
@@ -158,12 +161,13 @@ export interface GiftRow {
   id: number;
   giftname: string;
   datagroup: number | null;
+  imageV: number | null;
 }
 
 export async function getAllGifts(): Promise<GiftRow[]> {
-  const [rows] = await pool.query<RowDataPacket[]>("SELECT id, giftname, datagroup FROM gif_main ORDER BY datagroup ASC, id DESC");
+  const [rows] = await pool.query<RowDataPacket[]>(`SELECT g.id, g.giftname, g.datagroup, ${IMAGE_V} FROM gif_main g ${imageJoin("main", "g")} ORDER BY g.datagroup ASC, g.id DESC`);
   const n = (v: unknown) => (v == null ? null : Number(v));
-  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup) }));
+  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup), imageV: n(r.img_v) }));
 }
 
 // ---------- Export (export.php) ----------

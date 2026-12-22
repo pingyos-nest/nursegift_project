@@ -63,6 +63,73 @@ test("main prizes: admin records a winner by card number in a set", async ({ pag
   await expectToast(page, "ลบสำเร็จ");
 });
 
+test("prize pictures: upload (resized to WebP), shown everywhere, removed with the prize", async ({ page, request }) => {
+  const sharp = (await import("sharp")).default;
+  await loginAsAdmin(page);
+  const prize = unique("E2E pic");
+  const winner = unique("E2E-P");
+  // 1600×1200 test photo → server should shrink to fit 800×800 and store WebP
+  const photo = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: { r: 255, g: 106, b: 0 } } }).jpeg().toBuffer();
+
+  await page.goto(url("/admin/sets"));
+  await page.getByRole("button", { name: "เพิ่มชุดรางวัล" }).click();
+  await page.getByRole("dialog").locator("input[name=datagroup]").fill(String(SET));
+  await page.getByRole("dialog").getByRole("button", { name: "เพิ่มชุดใหม่" }).click();
+  await expectToast(page, /สำเร็จ|มีชุดข้อมูลนี้แล้ว/);
+  await waitToastsGone(page);
+
+  // Add a prize with a picture in one go
+  await page.goto(url("/admin/gifts"));
+  await page.getByRole("button", { name: "เพิ่มรางวัล" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("input[name=giftname]").fill(prize);
+  await dialog.locator("select[name=datagroup]").selectOption(String(SET));
+  await dialog.locator("input[type=file]").setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: photo });
+  await dialog.getByRole("button", { name: "บันทึก" }).click();
+  await expectToast(page, "เพิ่มข้อมูลสำเร็จ");
+  await waitToastsGone(page);
+
+  const thumb = page.getByRole("row", { name: new RegExp(prize) }).locator("img");
+  await expect(thumb).toBeVisible();
+  const src = (await thumb.getAttribute("src"))!;
+  expect(src).toMatch(/\/api\/gift-image\/main\/\d+\?v=\d+/);
+  const img = await request.get(new URL(src, page.url()).toString());
+  expect(img.headers()["content-type"]).toBe("image/webp");
+  expect(img.headers()["cache-control"]).toContain("immutable");
+  const meta = await sharp(await img.body()).metadata();
+  expect([meta.width, meta.height]).toEqual([800, 600]);
+
+  // Shown on the board, then on Live and in search after recording a winner
+  await page.goto(url(`/admin/sets/${SET}`));
+  const card = page.getByRole("button", { name: new RegExp(prize) });
+  await expect(card.locator("img")).toBeVisible();
+  await card.click();
+  await page.getByPlaceholder("เช่น 1001").fill(winner);
+  await page.getByRole("button", { name: "บันทึก" }).click();
+  await expectToast(page, "บันทึกสำเร็จ");
+  await waitToastsGone(page);
+  await expect
+    .poll(async () => (await (await request.get(url("/api/live"))).json()).gifts.find((g: { name: string }) => g.name === winner)?.imageUrl ?? null, { timeout: 10_000 })
+    .toMatch(/gift-image\/main/);
+  await page.goto(url("/th/search"));
+  await page.getByRole("searchbox").fill(winner);
+  await expect(page.getByRole("img", { name: prize })).toBeVisible({ timeout: 10_000 });
+
+  // Cleanup: winner, prize (its picture goes with it), set
+  await page.goto(url(`/admin/sets/${SET}`));
+  await page.getByRole("button", { name: new RegExp(prize) }).click();
+  await page.getByRole("button", { name: `ลบ ${winner}` }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "ลบ" }).click();
+  await expectToast(page, "ลบสำเร็จ");
+  await waitToastsGone(page);
+  await deletePrize(page, prize);
+  expect((await request.get(new URL(src, page.url()).toString())).status()).toBe(404);
+  await page.goto(url("/admin/sets"));
+  await page.getByRole("button", { name: `ลบชุดที่ ${SET}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "ลบ" }).click();
+  await expectToast(page, "ลบสำเร็จ");
+});
+
 test("user role cannot open admin-only pages", async ({ page }) => {
   await loginAsAdmin(page, "User");
   await page.goto(url("/admin/users"));
