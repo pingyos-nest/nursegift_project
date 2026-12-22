@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { Image as ImageIcon, ChevronLeft, ChevronRight, Download, FileUp, FolderPlus, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { ArrowRightLeft, Image as ImageIcon, X, ChevronLeft, ChevronRight, Download, FileUp, FolderPlus, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
 import type { GiftRow, Kind } from "@/lib/data/admin";
-import { addGift, addGroup, deleteGift, editGift, importGifts, removeGiftImage, uploadGiftImage, type ActionResult } from "@/actions/admin";
+import { addGift, addGroup, deleteGift, editGift, importGifts, moveGifts, removeGiftImage, uploadGiftImage, type ActionResult } from "@/actions/admin";
 import { GiftImageInput, type ImageChoice } from "@/components/admin/gift-image-input";
 import { giftImageUrl } from "@/lib/gift-image-url";
 import Image from "next/image";
@@ -30,6 +30,40 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  // ---- Bulk selection (main prizes: move to another set) ----
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [moveTo, setMoveTo] = useState("");
+  const selectedCount = useMemo(() => gifts.filter((g) => selected.has(g.id)).length, [gifts, selected]); // ignore ids that no longer exist
+  const filteredIds = useMemo(() => filtered.map((g) => g.id), [filtered]);
+  const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selected.has(id));
+  const someFilteredSelected = !allFilteredSelected && filteredIds.some((id) => selected.has(id));
+  const toggle = (id: number) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAllFiltered = () =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (allFilteredSelected) filteredIds.forEach((id) => next.delete(id));
+      else filteredIds.forEach((id) => next.add(id));
+      return next;
+    });
+  const clearSelection = () => setSelected(new Set());
+  const moveSelected = () => {
+    const ids = gifts.filter((g) => selected.has(g.id)).map((g) => g.id);
+    start(async () => {
+      const res = await moveGifts(ids, Number(moveTo));
+      if (res.ok) {
+        toast("success", "ย้ายสำเร็จ", res.message);
+        clearSelection();
+        setMoveTo("");
+      } else toast("error", "ข้อผิดพลาด", res.message);
+    });
+  };
 
   const [imageChoice, setImageChoice] = useState<ImageChoice>({ file: null, remove: false });
 
@@ -117,10 +151,44 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
         </div>
       </div>
 
+      {isMain && selectedCount > 0 && (
+        <div className="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-4 py-2.5 shadow-sm" role="region" aria-label="จัดการรายการที่เลือก">
+          <span className="font-medium text-brand-700">เลือกแล้ว {selectedCount.toLocaleString()} รายการ</span>
+          {!allFilteredSelected && filteredIds.length > 0 && (
+            <button type="button" onClick={toggleAllFiltered} className="text-sm text-brand-700 underline">
+              เลือกทั้งหมดที่แสดง ({filteredIds.length.toLocaleString()})
+            </button>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 whitespace-nowrap text-sm text-stone-700">
+              ย้ายไป
+              <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} className={`${inputClass} w-auto py-1.5`} aria-label="ชุดปลายทาง">
+                <option value="">เลือกชุด…</option>
+                {groups.map((g) => <option key={g} value={g}>ชุดที่ {g}</option>)}
+              </select>
+            </label>
+            <Button onClick={moveSelected} disabled={pending || !moveTo}>
+              {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ArrowRightLeft className="size-4" aria-hidden />} ย้าย
+            </Button>
+            <Button variant="ghost" onClick={clearSelection} aria-label="ยกเลิกการเลือก"><X className="size-4" aria-hidden /> ยกเลิก</Button>
+          </div>
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-stone-200">
         <table className="w-full text-sm">
           <thead className="bg-stone-50 text-left text-stone-500">
             <tr>
+              {isMain && (
+                <th className="w-10 px-3 py-2">
+                  <Checkbox
+                    checked={allFilteredSelected}
+                    indeterminate={someFilteredSelected}
+                    onChange={toggleAllFiltered}
+                    label={allFilteredSelected ? "ยกเลิกเลือกทั้งหมด" : "เลือกทั้งหมดที่แสดง"}
+                  />
+                </th>
+              )}
               <th className="w-16 px-3 py-2 text-center">ลำดับ</th>
               <th className="px-3 py-2">ชื่อของรางวัล</th>
               {isMain ? (
@@ -137,10 +205,15 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
           </thead>
           <tbody className="divide-y divide-stone-100">
             {rows.length === 0 ? (
-              <tr><td colSpan={isMain ? 4 : 6} className="px-3 py-8 text-center text-stone-400">ไม่พบข้อมูล</td></tr>
+              <tr><td colSpan={isMain ? 5 : 6} className="px-3 py-8 text-center text-stone-400">ไม่พบข้อมูล</td></tr>
             ) : (
               rows.map((g, i) => (
-                <tr key={g.id} className="hover:bg-stone-50">
+                <tr key={g.id} className={selected.has(g.id) ? "bg-brand-50/60" : "hover:bg-stone-50"}>
+                  {isMain && (
+                    <td className="px-3 py-2">
+                      <Checkbox checked={selected.has(g.id)} onChange={() => toggle(g.id)} label={`เลือก ${g.giftname}`} />
+                    </td>
+                  )}
                   <td className="px-3 py-2 text-center text-stone-400">{(current - 1) * PAGE_SIZE + i + 1}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-3">
@@ -280,5 +353,22 @@ function GiftThumb({ url }: { url: string | null }) {
     <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-300">
       <ImageIcon className="size-5" aria-hidden />
     </span>
+  );
+}
+
+function Checkbox({ checked, indeterminate = false, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={onChange}
+      aria-label={label}
+      className="size-4 cursor-pointer rounded border-stone-300 accent-brand-500"
+    />
   );
 }
