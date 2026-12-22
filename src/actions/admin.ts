@@ -80,6 +80,25 @@ export async function deleteGift(kind: Kind, id: number): Promise<ActionResult> 
 
 // ============ Groups ============
 
+/** Move several main prizes to another set at once (their winners move with them). */
+export async function moveGifts(ids: number[], datagroup: number): Promise<ActionResult> {
+  return run(async () => {
+    const user = await getCurrentUser();
+    const dg = toInt(datagroup);
+    const list = [...new Set((Array.isArray(ids) ? ids : []).map(toInt).filter((n) => n > 0))];
+    if (!list.length) return fail("ยังไม่ได้เลือกรายการ");
+    if (list.length > 2000) return fail("เลือกได้สูงสุด 2,000 รายการต่อครั้ง");
+    if (dg <= 0) return fail("กรุณาเลือกชุดปลายทาง");
+    const [set] = await pool.query<RowDataPacket[]>("SELECT 1 FROM `group` WHERE datagroup = ?", [dg]);
+    if (!set.length) return fail(`ไม่พบชุดที่ ${dg}`);
+    const [res] = await pool.query<ResultSetHeader>("UPDATE gif_main SET datagroup = ? WHERE id IN (?) AND datagroup <> ?", [dg, list, dg]);
+    await logActivity(user.email, "move_gifts", `ย้ายรางวัล ${res.affectedRows} รายการไปชุดที่ ${dg} (ID: ${list.join(", ")})`);
+    refreshAdmin();
+    const skipped = list.length - res.affectedRows;
+    return { ok: true, message: `ย้าย ${res.affectedRows} รายการไปชุดที่ ${dg} แล้ว${skipped ? ` (${skipped} รายการอยู่ชุดนี้อยู่แล้ว)` : ""}` };
+  });
+}
+
 export async function addGroup(datagroup: number): Promise<ActionResult> {
   return run(async () => {
     const user = await getCurrentUser();

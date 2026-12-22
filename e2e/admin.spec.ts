@@ -130,6 +130,49 @@ test("prize pictures: upload (resized to WebP), shown everywhere, removed with t
   await expectToast(page, "ลบสำเร็จ");
 });
 
+test("bulk move: tick several prizes and move them to another set", async ({ page }) => {
+  await loginAsAdmin(page);
+  const SET2 = SET + 1;
+  const names = [unique("E2E mv1"), unique("E2E mv2"), unique("E2E stay")];
+
+  for (const dg of [SET, SET2]) {
+    await page.goto(url("/admin/sets"));
+    await page.getByRole("button", { name: "เพิ่มชุดรางวัล" }).click();
+    await page.getByRole("dialog").locator("input[name=datagroup]").fill(String(dg));
+    await page.getByRole("dialog").getByRole("button", { name: "เพิ่มชุดใหม่" }).click();
+    await expectToast(page, /สำเร็จ|มีชุดข้อมูลนี้แล้ว/);
+    await waitToastsGone(page);
+  }
+  for (const n of names) await addPrize(page, "ใหญ่", n, String(SET));
+
+  await page.goto(url("/admin/gifts"));
+  const main = page.locator("section").filter({ hasText: "ของรางวัล(ใหญ่)" }).first();
+  await main.getByPlaceholder("ค้นหาชื่อรางวัล...").fill("E2E m");
+  for (const n of names.slice(0, 2)) await main.getByRole("checkbox", { name: `เลือก ${n}` }).check();
+  await expect(main.getByText("เลือกแล้ว 2 รายการ")).toBeVisible();
+  await main.getByLabel("ชุดปลายทาง").selectOption(String(SET2));
+  await main.getByRole("button", { name: "ย้าย", exact: true }).click();
+  await expectToast(page, `ย้าย 2 รายการไปชุดที่ ${SET2} แล้ว`);
+  await waitToastsGone(page);
+  await expect(main.getByText("เลือกแล้ว")).toHaveCount(0);
+
+  await page.goto(url(`/admin/sets/${SET2}`));
+  for (const n of names.slice(0, 2)) await expect(page.getByRole("button", { name: new RegExp(n) })).toBeVisible();
+  await page.goto(url(`/admin/sets/${SET}`));
+  await expect(page.getByRole("button", { name: new RegExp(names[2]) })).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(names[0]) })).toHaveCount(0);
+
+  // Cleanup
+  for (const n of names) await deletePrize(page, n);
+  for (const dg of [SET, SET2]) {
+    await page.goto(url("/admin/sets"));
+    await page.getByRole("button", { name: `ลบชุดที่ ${dg}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "ลบ" }).click();
+    await expectToast(page, "ลบสำเร็จ");
+    await waitToastsGone(page);
+  }
+});
+
 test("user role cannot open admin-only pages", async ({ page }) => {
   await loginAsAdmin(page, "User");
   await page.goto(url("/admin/users"));
