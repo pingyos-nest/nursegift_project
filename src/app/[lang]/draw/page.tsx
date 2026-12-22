@@ -10,8 +10,8 @@ async function Gate({ t, lang }: { t: Dictionary; lang: string }) {
   const { drawOpen } = await getFlags();
   if (!drawOpen) return <ClosedCard title={t.draw_closed_title} desc={t.draw_closed_desc} />;
   // Names only, for the shuffle animation.
-  const names = (await getSubStock()).filter((g) => g.left > 0).map((g) => g.giftname);
-  return <DrawForm t={t} lang={lang} names={names} />;
+  const prizes = (await getSubStock()).filter((g) => g.left > 0).map((g) => ({ name: g.giftname, imageUrl: g.imageUrl }));
+  return <DrawForm t={t} lang={lang} prizes={prizes} />;
 }
 
 export default async function DrawPage({ params }: PageProps<"/[lang]/draw">) {

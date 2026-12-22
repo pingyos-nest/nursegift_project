@@ -1,9 +1,12 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight, Download, FileUp, FolderPlus, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
+import { Image as ImageIcon, ChevronLeft, ChevronRight, Download, FileUp, FolderPlus, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
 import type { GiftRow, Kind } from "@/lib/data/admin";
-import { addGift, addGroup, deleteGift, editGift, importGifts, type ActionResult } from "@/actions/admin";
+import { addGift, addGroup, deleteGift, editGift, importGifts, removeGiftImage, uploadGiftImage, type ActionResult } from "@/actions/admin";
+import { GiftImageInput, type ImageChoice } from "@/components/admin/gift-image-input";
+import { giftImageUrl } from "@/lib/gift-image-url";
+import Image from "next/image";
 import { Card, KindBadge } from "@/components/admin/layout-bits";
 import { Button, Field, Modal, inputClass, useFeedback } from "@/components/admin/ui";
 import { withBase } from "@/lib/base-path";
@@ -14,7 +17,8 @@ type Dialog = { type: "add" } | { type: "edit"; gift: GiftRow } | { type: "impor
 export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gifts: GiftRow[]; groups: number[]; winners: number }) {
   const { toast, confirm } = useFeedback();
   const [pending, start] = useTransition();
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const [dialog, setDialogState] = useState<Dialog>(null);
+  const setDialog = (d: Dialog) => { setImageChoice({ file: null, remove: false }); setDialogState(d); };
   const [tab, setTab] = useState<number | "all">("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -26,6 +30,25 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const [imageChoice, setImageChoice] = useState<ImageChoice>({ file: null, remove: false });
+
+  /** Save name/set, then apply the picture change (upload needs the prize id, so it runs after). */
+  const saveGift = async (name: string, value: number): Promise<ActionResult> => {
+    if (dialog?.type !== "add" && dialog?.type !== "edit") return { ok: false, message: "" };
+    const res = dialog.type === "edit" ? await editGift(kind, dialog.gift.id, name, value) : await addGift(kind, name, value);
+    if (!res.ok) return res;
+    const id = dialog.type === "edit" ? dialog.gift.id : res.id;
+    if (id && imageChoice.file) {
+      const fd = new FormData();
+      fd.set("image", imageChoice.file);
+      const up = await uploadGiftImage(kind, id, fd);
+      if (!up.ok) return { ok: false, message: `บันทึกข้อมูลแล้ว แต่ ${up.message}` };
+    } else if (id && imageChoice.remove) {
+      await removeGiftImage(kind, id);
+    }
+    return res;
+  };
 
   /** Run an action, toast the result, close the dialog on success. */
   const act = (fn: () => Promise<ActionResult>, successTitle = "สำเร็จ") =>
@@ -119,7 +142,12 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
               rows.map((g, i) => (
                 <tr key={g.id} className="hover:bg-stone-50">
                   <td className="px-3 py-2 text-center text-stone-400">{(current - 1) * PAGE_SIZE + i + 1}</td>
-                  <td className="px-3 py-2 break-words">{g.giftname}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-3">
+                      <GiftThumb url={giftImageUrl(kind, g.id, g.imageV)} />
+                      <span className="break-words">{g.giftname}</span>
+                    </div>
+                  </td>
                   {isMain ? (
                     <td className="px-3 py-2 text-center">{g.datagroup}</td>
                   ) : (
@@ -169,12 +197,17 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
               const fd = new FormData(e.currentTarget);
               const name = String(fd.get("giftname") ?? "");
               const value = Number(fd.get(isMain ? "datagroup" : "quantity") ?? 0);
-              act(() => (dialog.type === "edit" ? editGift(kind, dialog.gift.id, name, value) : addGift(kind, name, value)));
+              act(() => saveGift(name, value));
             }}
           >
             <Field label="ชื่อของรางวัล">
               <input name="giftname" required autoFocus defaultValue={dialog.type === "edit" ? dialog.gift.giftname : ""} className={inputClass} />
             </Field>
+            <GiftImageInput
+              key={dialog.type === "edit" ? dialog.gift.id : "new"}
+              currentUrl={dialog.type === "edit" ? giftImageUrl(kind, dialog.gift.id, dialog.gift.imageV) : null}
+              onChange={setImageChoice}
+            />
             {!isMain && (
               <Field label="จำนวน (ชิ้น)" hint={dialog.type === "edit" && dialog.gift.given ? `แจกไปแล้ว ${dialog.gift.given} ชิ้น — ตั้งน้อยกว่านี้ไม่ได้` : "ผู้ร่วมงานจะสุ่มได้จนกว่าจะหมด"}>
                 <input
@@ -237,5 +270,15 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
         </form>
       </Modal>
     </Card>
+  );
+}
+
+function GiftThumb({ url }: { url: string | null }) {
+  return url ? (
+    <Image src={url} alt="" width={40} height={40} unoptimized className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-stone-200" />
+  ) : (
+    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-300">
+      <ImageIcon className="size-5" aria-hidden />
+    </span>
   );
 }

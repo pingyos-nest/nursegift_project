@@ -7,6 +7,7 @@ import {
 import type { Dictionary, Locale } from "@/lib/i18n";
 import type { Gift } from "@/lib/data/public";
 import { stripLeadingEmoji } from "@/lib/utils/text";
+import Image from "next/image";
 import { withBase } from "@/lib/base-path";
 
 const POLL_MS = 2000;
@@ -138,6 +139,11 @@ export function LiveFeed({ t, lang }: { t: Dictionary; lang: Locale }) {
                 style={{ animationDelay: `${Math.min(i * 60, 1500)}ms` }}
                 className={`relative animate-card-in overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition hover:shadow-md ${fresh ? "animate-glow" : ""}`}
               >
+                {g.imageUrl && (
+                  <div className="relative -mx-5 -mt-5 mb-4 aspect-[4/3] bg-stone-100">
+                    <Image src={g.imageUrl} alt={g.giftname} fill unoptimized sizes="(min-width: 1024px) 280px, (min-width: 640px) 50vw, 100vw" className="object-cover" />
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <KindPill gift={g} label={main ? t.live_main : t.live_sub} setLabel={t.live_set} />
                   {fresh && (

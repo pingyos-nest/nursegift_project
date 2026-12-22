@@ -67,6 +67,21 @@ CREATE TABLE IF NOT EXISTS `user_sub` (
   KEY `idx_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Prize pictures (resized WebP), one per prize. kind = 'main' (gif_main.id) or 'sub' (gif_sub.id).
+-- Stored in the DB so they survive redeploys (container files don't).
+CREATE TABLE IF NOT EXISTS `gift_images` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `kind` ENUM('main','sub') NOT NULL,
+  `gift_id` INT NOT NULL,
+  `mime` VARCHAR(50) NOT NULL,
+  `data` MEDIUMBLOB NOT NULL,
+  `width` INT NOT NULL,
+  `height` INT NOT NULL,
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_gift` (`kind`, `gift_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- SQL สำหรับสร้างตาราง activity_log
 -- บันทึกประวัติการใช้งานระบบ
 

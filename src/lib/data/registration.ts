@@ -2,8 +2,11 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { connection } from "next/server";
 import type { RowDataPacket } from "mysql2";
+import type { PoolConnection } from "mysql2/promise";
 import { pool } from "../db";
 import { decodeEntities, toIso } from "../utils/text";
+import { giftImageUrl } from "../gift-image-url";
+import { IMAGE_V, imageJoin } from "./images";
 
 // ---------- Flags (admin switches) ----------
 
@@ -70,8 +73,16 @@ export async function register(rawCode: unknown, rawName: unknown, opts: { force
 
 // ---------- Sub prize draw ----------
 
+async function subImageUrl(conn: PoolConnection, giftId: number): Promise<string | null> {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    "SELECT UNIX_TIMESTAMP(updated_at) AS v FROM gift_images WHERE kind = 'sub' AND gift_id = ?",
+    [giftId],
+  );
+  return giftImageUrl("sub", giftId, rows.length ? Number(rows[0].v) : null);
+}
+
 export type DrawResult =
-  | { ok: true; code: string; fullname: string; giftname: string; drawnAt: string | null; already: boolean }
+  | { ok: true; code: string; fullname: string; giftname: string; imageUrl: string | null; drawnAt: string | null; already: boolean }
   | { ok: false; error: "closed" | "invalid_code" | "not_registered" | "sold_out" };
 
 /**
@@ -101,12 +112,13 @@ export async function drawSubPrize(rawCode: unknown): Promise<DrawResult> {
     const fullname = String(reg[0].fullname);
 
     const [prev] = await conn.query<RowDataPacket[]>(
-      "SELECT giftname, dateCreate FROM user_sub WHERE name = ? ORDER BY id LIMIT 1",
+      "SELECT groupId, giftname, dateCreate FROM user_sub WHERE name = ? ORDER BY id LIMIT 1",
       [code],
     );
     if (prev.length) {
+      const imageUrl = await subImageUrl(conn, Number(prev[0].groupId));
       await conn.rollback();
-      return { ok: true, code, fullname, giftname: decodeEntities(prev[0].giftname), drawnAt: toIso(prev[0].dateCreate), already: true };
+      return { ok: true, code, fullname, giftname: decodeEntities(prev[0].giftname), imageUrl, drawnAt: toIso(prev[0].dateCreate), already: true };
     }
 
     // Admin may close the draw — but people who already drew can still see their result (above).
@@ -131,7 +143,8 @@ export async function drawSubPrize(rawCode: unknown): Promise<DrawResult> {
     const won = pool_.find((g) => (pick -= g.left) < 0)!;
     await conn.query("INSERT INTO user_sub (name, giftname, groupId, dateCreate) VALUES (?, ?, ?, NOW())", [code, won.giftname, won.id]);
     await conn.commit();
-    return { ok: true, code, fullname, giftname: decodeEntities(won.giftname), drawnAt: new Date().toISOString(), already: false };
+    const imageUrl = await subImageUrl(conn, won.id);
+    return { ok: true, code, fullname, giftname: decodeEntities(won.giftname), imageUrl, drawnAt: new Date().toISOString(), already: false };
   } catch (err) {
     await conn.rollback().catch(() => {});
     throw err;
@@ -145,6 +158,7 @@ export async function drawSubPrize(rawCode: unknown): Promise<DrawResult> {
 export interface SubStock {
   id: number;
   giftname: string;
+  imageUrl: string | null;
   quantity: number;
   given: number;
   left: number;
@@ -152,14 +166,19 @@ export interface SubStock {
 
 export async function getSubStock(): Promise<SubStock[]> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT g.id, g.giftname, g.quantity, COUNT(u.id) AS given
-       FROM gif_sub g LEFT JOIN user_sub u ON u.groupId = g.id
-      GROUP BY g.id ORDER BY g.id`,
+    `SELECT g.id, g.giftname, g.quantity, COUNT(u.id) AS given, ${IMAGE_V}
+       FROM gif_sub g LEFT JOIN user_sub u ON u.groupId = g.id ${imageJoin("sub", "g")}
+      GROUP BY g.id, gi.updated_at ORDER BY g.id`,
   );
   return rows.map((r) => {
     const quantity = Number(r.quantity);
     const given = Number(r.given);
-    return { id: Number(r.id), giftname: decodeEntities(r.giftname), quantity, given, left: Math.max(0, quantity - given) };
+    return {
+      id: Number(r.id),
+      giftname: decodeEntities(r.giftname),
+      imageUrl: giftImageUrl("sub", Number(r.id), r.img_v == null ? null : Number(r.img_v)),
+      quantity, given, left: Math.max(0, quantity - given),
+    };
   });
 }
 

@@ -2,6 +2,8 @@ import "server-only";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../db";
 import { decodeEntities } from "../utils/text";
+import { giftImageUrl } from "../gift-image-url";
+import { IMAGE_V, imageJoin } from "./images";
 
 export type GiftType = "main" | "sub";
 
@@ -12,6 +14,7 @@ export interface Gift {
   type: GiftType;
   datagroup: number | null;
   dateCreate: string | null;
+  imageUrl: string | null; // prize picture
 }
 
 interface GiftRow extends RowDataPacket {
@@ -21,6 +24,8 @@ interface GiftRow extends RowDataPacket {
   dateCreate: Date | string | null;
   gift_type: GiftType;
   datagroup?: number | null;
+  gift_id?: number | null;
+  img_v?: number | null;
 }
 
 function toGift(row: GiftRow): Gift {
@@ -32,6 +37,7 @@ function toGift(row: GiftRow): Gift {
     type: row.gift_type,
     datagroup: row.datagroup == null ? null : Number(row.datagroup),
     dateCreate: d && !isNaN(d.getTime()) ? d.toISOString() : null,
+    imageUrl: row.gift_id ? giftImageUrl(row.gift_type, Number(row.gift_id), row.img_v == null ? null : Number(row.img_v)) : null,
   };
 }
 
@@ -65,8 +71,8 @@ export async function getLiveGifts(limit = 50): Promise<Gift[]> {
     .filter((dg) => (settings.get(`live_show_main_group_${dg}`) ?? "1") === "1");
   if (visibleSets.length) {
     const [rows] = await pool.query<GiftRow[]>(
-      `SELECT u.id, u.name, u.giftname, u.dateCreate, g.datagroup, 'main' AS gift_type
-         FROM user u JOIN gif_main g ON u.groupId = g.id
+      `SELECT u.id, u.name, u.giftname, u.dateCreate, g.datagroup, g.id AS gift_id, ${IMAGE_V}, 'main' AS gift_type
+         FROM user u JOIN gif_main g ON u.groupId = g.id ${imageJoin("main", "g")}
         WHERE g.datagroup IN (?) ORDER BY u.id DESC LIMIT ?`,
       [visibleSets, limit],
     );
@@ -74,7 +80,9 @@ export async function getLiveGifts(limit = 50): Promise<Gift[]> {
   }
   if ((settings.get("live_show_sub") ?? "1") === "1") {
     const [rows] = await pool.query<GiftRow[]>(
-      "SELECT id, name, giftname, dateCreate, NULL AS datagroup, 'sub' AS gift_type FROM user_sub ORDER BY id DESC LIMIT ?",
+      `SELECT u.id, u.name, u.giftname, u.dateCreate, NULL AS datagroup, g.id AS gift_id, ${IMAGE_V}, 'sub' AS gift_type
+         FROM user_sub u LEFT JOIN gif_sub g ON u.groupId = g.id ${imageJoin("sub", "g")}
+        ORDER BY u.id DESC LIMIT ?`,
       [limit],
     );
     results.push(...rows.map(toGift));
@@ -88,11 +96,15 @@ export async function searchGifts(keyword: string, limit = 10): Promise<Gift[]> 
   const like = `%${keyword}%`;
   const [[main], [sub]] = await Promise.all([
     pool.query<GiftRow[]>(
-      "SELECT id, name, giftname, dateCreate, 'main' AS gift_type FROM `user` WHERE name LIKE ? ORDER BY id DESC LIMIT ?",
+      `SELECT u.id, u.name, u.giftname, u.dateCreate, g.datagroup, g.id AS gift_id, ${IMAGE_V}, 'main' AS gift_type
+         FROM \`user\` u LEFT JOIN gif_main g ON u.groupId = g.id ${imageJoin("main", "g")}
+        WHERE u.name LIKE ? ORDER BY u.id DESC LIMIT ?`,
       [like, limit],
     ),
     pool.query<GiftRow[]>(
-      "SELECT id, name, giftname, dateCreate, 'sub' AS gift_type FROM `user_sub` WHERE name LIKE ? ORDER BY id DESC LIMIT ?",
+      `SELECT u.id, u.name, u.giftname, u.dateCreate, NULL AS datagroup, g.id AS gift_id, ${IMAGE_V}, 'sub' AS gift_type
+         FROM user_sub u LEFT JOIN gif_sub g ON u.groupId = g.id ${imageJoin("sub", "g")}
+        WHERE u.name LIKE ? ORDER BY u.id DESC LIMIT ?`,
       [like, limit],
     ),
   ]);

@@ -1,12 +1,14 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CreditCard, Dices, Gift, Info, Loader2, PartyPopper, RotateCcw } from "lucide-react";
 import type { Dictionary } from "@/lib/i18n";
 import { withBase } from "@/lib/base-path";
 
-type Result = { code: string; fullname: string; giftname: string; already: boolean };
+type Result = { code: string; fullname: string; giftname: string; imageUrl: string | null; already: boolean };
+export type ReelPrize = { name: string; imageUrl: string | null };
 
 // Reel geometry
 const CARD_W = 128; // px
@@ -30,19 +32,19 @@ function shuffled<T>(items: T[]): T[] {
  * Strip of prize names with `winner` at WIN_INDEX. Shuffled only for a spin — the idle strip
  * is rendered on the server too, so it must be deterministic (no hydration mismatch).
  */
-function buildReel(names: string[], winner?: string): string[] {
-  const pool = names.length ? names : ["?"];
-  const reel: string[] = [];
+function buildReel(prizes: ReelPrize[], winner?: ReelPrize): ReelPrize[] {
+  const pool = prizes.length ? prizes : [{ name: "?", imageUrl: null }];
+  const reel: ReelPrize[] = [];
   while (reel.length < REEL_LEN) reel.push(...(winner ? shuffled(pool) : pool));
   reel.length = REEL_LEN;
   if (winner) reel[WIN_INDEX] = winner;
   return reel;
 }
 
-export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; names: string[] }) {
+export function DrawForm({ t, lang, prizes }: { t: Dictionary; lang: string; prizes: ReelPrize[] }) {
   const [code, setCode] = useState("");
   const [phase, setPhase] = useState<"idle" | "loading" | "spinning" | "landed" | "done">("idle");
-  const [reel, setReel] = useState<string[]>(() => buildReel(names));
+  const [reel, setReel] = useState<ReelPrize[]>(() => buildReel(prizes));
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<{ text: string; register?: boolean } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -80,7 +82,7 @@ export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; name
     const jitter = (Math.random() - 0.5) * CARD_W * 0.6;
     const target = vp.clientWidth / 2 - (WIN_INDEX * STEP + CARD_W / 2) + jitter;
 
-    setReel(buildReel(names, data.giftname));
+    setReel(buildReel(prizes, { name: data.giftname, imageUrl: data.imageUrl }));
     setPhase("spinning");
     // Wait for the new strip to render, then animate from the start position.
     requestAnimationFrame(() => {
@@ -132,7 +134,7 @@ export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; name
     timers.current = [];
     setResult(null);
     setCode("");
-    setReel(buildReel(names));
+    setReel(buildReel(prizes));
     setPhase("idle");
   }
 
@@ -145,9 +147,12 @@ export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; name
             <Info className="size-4" aria-hidden /> {t.draw_already}
           </p>
         )}
+        {result.imageUrl && (
+          <Image src={result.imageUrl} alt={result.giftname} width={320} height={240} unoptimized className="mx-auto mt-4 aspect-[4/3] w-full max-w-xs rounded-2xl object-cover shadow-lg ring-4 ring-white/30" />
+        )}
         <p className="mt-4 opacity-90">{t.draw_result_title}</p>
         <p className="mt-2 flex items-center justify-center gap-2 text-3xl font-bold break-words sm:text-4xl">
-          <Gift className="size-8 shrink-0" aria-hidden /> {result.giftname}
+          {!result.imageUrl && <Gift className="size-8 shrink-0" aria-hidden />} {result.giftname}
         </p>
         <div className="mx-auto mt-6 w-fit rounded-2xl bg-white/15 px-6 py-3">
           <p className="font-medium">{result.fullname}</p>
@@ -203,13 +208,13 @@ export function DrawForm({ t, lang, names }: { t: Dictionary; lang: string; name
 function PrizeReel({
   reel, viewport, strip, spinning, landed,
 }: {
-  reel: string[];
+  reel: ReelPrize[];
   viewport: React.RefObject<HTMLDivElement | null>;
   strip: React.RefObject<HTMLDivElement | null>;
   spinning: boolean;
   landed: boolean;
 }) {
-  const cards = useMemo(() => reel.map((name, i) => ({ name, i })), [reel]);
+  const cards = useMemo(() => reel.map((p, i) => ({ ...p, i })), [reel]);
   return (
     <div
       ref={viewport}
@@ -228,13 +233,13 @@ function PrizeReel({
       <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-16 bg-gradient-to-l from-white to-transparent sm:w-24" />
 
       <div ref={strip} className="flex will-change-transform" style={{ gap: GAP }}>
-        {cards.map(({ name, i }) => {
+        {cards.map(({ name, imageUrl, i }) => {
           const isWinner = landed && i === WIN_INDEX;
           return (
             <div
               key={i}
               style={{ width: CARD_W }}
-              className={`flex h-32 shrink-0 flex-col items-center justify-center gap-2 rounded-xl border px-3 text-center transition duration-300 ${
+              className={`flex h-40 shrink-0 flex-col items-center gap-2 overflow-hidden rounded-xl border text-center transition duration-300 ${imageUrl ? "justify-start" : "justify-center"} ${
                 isWinner
                   ? "z-10 scale-110 border-brand-500 bg-brand-500 text-white shadow-lg"
                   : landed
@@ -242,10 +247,15 @@ function PrizeReel({
                     : "border-stone-200 bg-white"
               } ${spinning ? "blur-[0.3px]" : ""}`}
             >
-              <span className={`flex size-10 items-center justify-center rounded-full ${isWinner ? "bg-white/20" : "bg-brand-50 text-brand-600"}`}>
-                <Gift className="size-5" />
-              </span>
-              <span className="line-clamp-2 text-sm font-semibold leading-tight">{name}</span>
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- tiny decorative reel thumbnails, already resized server-side
+                <img src={imageUrl} alt="" draggable={false} className="h-24 w-full shrink-0 object-cover" />
+              ) : (
+                <span className={`flex size-10 items-center justify-center rounded-full ${isWinner ? "bg-white/20" : "bg-brand-50 text-brand-600"}`}>
+                  <Gift className="size-5" />
+                </span>
+              )}
+              <span className={`line-clamp-2 px-3 text-sm font-semibold leading-tight ${imageUrl ? "pb-2" : ""}`}>{name}</span>
             </div>
           );
         })}

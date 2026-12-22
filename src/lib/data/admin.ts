@@ -2,6 +2,7 @@ import "server-only";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../db";
 import { decodeEntities, toIso } from "../utils/text";
+import { IMAGE_V, imageJoin } from "./images";
 
 export type Kind = "main" | "sub";
 
@@ -91,6 +92,7 @@ export interface GiftWithCount {
   id: number;
   giftname: string;
   userCount: number;
+  imageV: number | null; // picture version, null = no picture
 }
 
 export interface GiftStats {
@@ -104,14 +106,15 @@ export interface GiftStats {
 export async function getGiftsWithCounts(kind: Kind, datagroup: number): Promise<GiftWithCount[]> {
   const t = TABLES[kind];
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT g.id, g.giftname, COUNT(u.id) AS userCount
+    `SELECT g.id, g.giftname, COUNT(u.id) AS userCount, ${IMAGE_V}
        FROM ${t.gift} g LEFT JOIN ${t.winner} u ON g.id = u.groupId
+       ${imageJoin(kind, "g")}
       WHERE g.datagroup = ?
-      GROUP BY g.id
+      GROUP BY g.id, gi.updated_at
       ORDER BY (COUNT(u.id) > 0) ASC, g.id ASC`,
     [datagroup],
   );
-  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), userCount: Number(r.userCount) }));
+  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), userCount: Number(r.userCount), imageV: r.img_v == null ? null : Number(r.img_v) }));
 }
 
 export async function getGiftStats(kind: Kind, datagroup: number): Promise<GiftStats> {
@@ -167,17 +170,22 @@ export interface GiftRow {
   datagroup: number | null; // main prizes only
   quantity: number | null; // sub prizes only (stock)
   given: number | null; // sub prizes only
+  imageV: number | null; // picture version, null = no picture
 }
 
 export async function getAllGifts(kind: Kind): Promise<GiftRow[]> {
   const [rows] = await pool.query<RowDataPacket[]>(
     kind === "main"
-      ? "SELECT id, giftname, datagroup, NULL AS quantity, NULL AS given FROM gif_main ORDER BY datagroup ASC, id DESC"
-      : `SELECT g.id, g.giftname, NULL AS datagroup, g.quantity, COUNT(u.id) AS given
-           FROM gif_sub g LEFT JOIN user_sub u ON u.groupId = g.id GROUP BY g.id ORDER BY g.id DESC`,
+      ? `SELECT g.id, g.giftname, g.datagroup, NULL AS quantity, NULL AS given, ${IMAGE_V}
+           FROM gif_main g ${imageJoin("main", "g")} ORDER BY g.datagroup ASC, g.id DESC`
+      : `SELECT g.id, g.giftname, NULL AS datagroup, g.quantity, COUNT(u.id) AS given, ${IMAGE_V}
+           FROM gif_sub g LEFT JOIN user_sub u ON u.groupId = g.id ${imageJoin("sub", "g")}
+          GROUP BY g.id, gi.updated_at ORDER BY g.id DESC`,
   );
   const n = (v: unknown) => (v == null ? null : Number(v));
-  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup), quantity: n(r.quantity), given: n(r.given) }));
+  return rows.map((r) => ({
+    id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup), quantity: n(r.quantity), given: n(r.given), imageV: n(r.img_v),
+  }));
 }
 
 // ---------- Export (export.php) ----------

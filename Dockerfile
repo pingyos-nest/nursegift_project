@@ -18,7 +18,7 @@ RUN npm run build
 # scripts/migrate.mjs runs outside the Next bundle, so it gets its own mysql2
 FROM node:22-alpine AS migrate-deps
 WORKDIR /migrate
-RUN npm init -y >/dev/null && npm install --omit=dev mysql2@3.24.6
+RUN npm init -y >/dev/null && npm install --omit=dev mysql2@3.27.0
 
 FROM node:22-alpine AS runner
 WORKDIR /app
