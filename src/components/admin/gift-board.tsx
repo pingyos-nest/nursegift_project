@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { CheckCircle2, CircleDashed, Clock, Eye, EyeOff, Gift, Loader2, Save, Search, Trash2, UserRound } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { CheckCircle2, CircleDashed, Clock, Eye, EyeOff, Gift, LayoutGrid, List, Loader2, Save, Search, Trash2, UserRound } from "lucide-react";
 import type { GiftWithCount, Kind, WinnerRecord } from "@/lib/data/admin";
 import { addWinner, deleteWinner, fetchWinners, setLiveVisibility } from "@/actions/admin";
 import { formatDate } from "@/lib/utils/text";
@@ -11,6 +11,20 @@ import Image from "next/image";
 import { Button, Modal, Switch, inputClass, useFeedback } from "./ui";
 
 type Status = "all" | "empty" | "claimed";
+type View = "cards" | "table";
+
+// Remember the admin's card/table choice across sets and reloads.
+const VIEW_KEY = "gift-board-view";
+const viewListeners = new Set<() => void>();
+const viewStore = {
+  subscribe: (fn: () => void) => (viewListeners.add(fn), () => viewListeners.delete(fn)),
+  get: (): View => (localStorage.getItem(VIEW_KEY) === "table" ? "table" : "cards"),
+  server: (): View => "cards",
+  set: (v: View) => {
+    localStorage.setItem(VIEW_KEY, v);
+    viewListeners.forEach((fn) => fn());
+  },
+};
 
 /** Port of gif-group.php / group-sub.php: pick a prize card, record winners. */
 export function GiftBoard({ kind, datagroup, gifts, liveVisible }: { kind: Kind; datagroup: number; gifts: GiftWithCount[]; liveVisible: boolean }) {
@@ -21,6 +35,7 @@ export function GiftBoard({ kind, datagroup, gifts, liveVisible }: { kind: Kind;
   const [status, setStatus] = useState<Status>("all");
   const [live, setLive] = useState(liveVisible);
   const [savingLive, startLive] = useTransition();
+  const view = useSyncExternalStore(viewStore.subscribe, viewStore.get, viewStore.server);
 
   const counts = useMemo(
     () => ({ all: gifts.length, empty: gifts.filter((g) => g.userCount === 0).length, claimed: gifts.filter((g) => g.userCount > 0).length }),
@@ -83,6 +98,19 @@ export function GiftBoard({ kind, datagroup, gifts, liveVisible }: { kind: Kind;
             </button>
           ))}
         </div>
+        <div className="flex rounded-lg bg-white p-0.5 ring-1 ring-stone-200" role="group" aria-label="รูปแบบการแสดงผล">
+          {([["cards", LayoutGrid, "การ์ด"], ["table", List, "ตาราง"]] as const).map(([v, Icon, label]) => (
+            <button
+              key={v}
+              onClick={() => viewStore.set(v)}
+              aria-pressed={view === v}
+              title={`แสดงแบบ${label}`}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition ${view === v ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-50"}`}
+            >
+              <Icon className="size-4" aria-hidden /> {label}
+            </button>
+          ))}
+        </div>
         <div className="flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-2 sm:ml-auto sm:w-auto">
           {live ? <Eye className="size-5 text-green-600" aria-hidden /> : <EyeOff className="size-5 text-stone-400" aria-hidden />}
           <div className="flex-1 leading-tight">
@@ -97,6 +125,53 @@ export function GiftBoard({ kind, datagroup, gifts, liveVisible }: { kind: Kind;
         <div className="rounded-xl border border-dashed border-stone-300 py-12 text-center text-stone-500">
           <Gift className="mx-auto mb-2 size-10 text-stone-300" aria-hidden />
           ไม่พบของรางวัล
+        </div>
+      ) : view === "table" ? (
+        <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-stone-50 text-left text-stone-500">
+              <tr>
+                <th className="w-16 px-3 py-2 font-medium">#</th>
+                <th className="w-16 px-3 py-2 font-medium">รูป</th>
+                <th className="px-3 py-2 font-medium">ของรางวัล</th>
+                <th className="w-40 px-3 py-2 font-medium">สถานะ</th>
+                <th className="w-28 px-3 py-2 text-right font-medium">ผู้รับ</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {shown.map((g) => {
+                const claimed = g.userCount > 0;
+                return (
+                  <tr
+                    key={g.id}
+                    onClick={() => setSelected(g)}
+                    className={`cursor-pointer transition hover:bg-brand-50/60 ${claimed ? "bg-green-50/40" : ""}`}
+                  >
+                    <td className="px-3 py-2 tabular-nums text-stone-500">{g.id}</td>
+                    <td className="px-3 py-2">
+                      {g.imageV ? (
+                        <Image src={giftImageUrl(kind, g.id, g.imageV)!} alt="" width={40} height={40} unoptimized className="size-10 rounded-lg object-cover" />
+                      ) : (
+                        <span className="flex size-10 items-center justify-center rounded-lg bg-stone-100 text-stone-400"><Gift className="size-4" aria-hidden /></span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2">
+                      <button onClick={(e) => { e.stopPropagation(); setSelected(g); }} className="text-left font-medium break-words hover:text-brand-700 focus-visible:underline focus-visible:outline-none">
+                        {g.giftname}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${claimed ? "bg-green-600 text-white" : "bg-stone-100 text-stone-600"}`}>
+                        {claimed ? <CheckCircle2 className="size-3.5" aria-hidden /> : <CircleDashed className="size-3.5" aria-hidden />}
+                        {claimed ? "มีผู้รับแล้ว" : "ว่าง"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{g.userCount}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">

@@ -161,13 +161,18 @@ export interface GiftRow {
   id: number;
   giftname: string;
   datagroup: number | null;
+  given: number; // winners recorded for this prize
   imageV: number | null;
 }
 
 export async function getAllGifts(): Promise<GiftRow[]> {
-  const [rows] = await pool.query<RowDataPacket[]>(`SELECT g.id, g.giftname, g.datagroup, ${IMAGE_V} FROM gif_main g ${imageJoin("main", "g")} ORDER BY g.datagroup ASC, g.id DESC`);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT g.id, g.giftname, g.datagroup, COUNT(u.id) AS given, ${IMAGE_V}
+       FROM gif_main g LEFT JOIN user u ON u.groupId = g.id ${imageJoin("main", "g")}
+      GROUP BY g.id, gi.updated_at ORDER BY g.datagroup ASC, g.id DESC`,
+  );
   const n = (v: unknown) => (v == null ? null : Number(v));
-  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup), imageV: n(r.img_v) }));
+  return rows.map((r) => ({ id: r.id, giftname: decodeEntities(r.giftname), datagroup: n(r.datagroup), given: Number(r.given), imageV: n(r.img_v) }));
 }
 
 // ---------- Export (export.php) ----------
