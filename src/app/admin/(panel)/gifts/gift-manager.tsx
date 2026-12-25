@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ArrowRightLeft, Image as ImageIcon, X, ChevronLeft, ChevronRight, Download, FileUp, FolderPlus, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, CheckCircle2, CircleDashed, Image as ImageIcon, X, ChevronLeft, ChevronRight, Download, FileUp, FolderPlus, Loader2, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
 import type { GiftRow, Kind } from "@/lib/data/admin";
 import { addGift, addGroup, deleteGift, editGift, importGifts, moveGifts, removeGiftImage, uploadGiftImage, type ActionResult } from "@/actions/admin";
 import { GiftImageInput, type ImageChoice } from "@/components/admin/gift-image-input";
@@ -22,11 +22,14 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
   const [tab, setTab] = useState<number | "all">("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<"all" | "empty" | "claimed">("all");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return gifts.filter((g) => (tab === "all" || g.datagroup === tab) && (!q || g.giftname.toLowerCase().includes(q)));
-  }, [gifts, tab, query]);
+    return gifts.filter((g) => (tab === "all" || g.datagroup === tab) &&
+        (kind !== "main" || status === "all" || (status === "empty" ? !g.given : !!g.given)) &&
+        (!q || g.giftname.toLowerCase().includes(q)));
+  }, [gifts, tab, query, status, kind]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
@@ -53,6 +56,8 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
       return next;
     });
   const clearSelection = () => setSelected(new Set());
+  const selectedClaimed = useMemo(() => gifts.filter((g) => selected.has(g.id) && g.given).length, [gifts, selected]);
+  const dropClaimed = () => setSelected(new Set(gifts.filter((g) => selected.has(g.id) && !g.given).map((g) => g.id)));
   const moveSelected = () => {
     const ids = gifts.filter((g) => selected.has(g.id)).map((g) => g.id);
     start(async () => {
@@ -138,6 +143,21 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
             ))}
           </div>
         )}
+        {isMain && (
+          <div className="flex gap-1" role="tablist" aria-label="กรองสถานะ">
+            {([["all", "ทุกสถานะ"], ["empty", "ว่าง"], ["claimed", "มีผู้รับแล้ว"]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={status === k}
+                onClick={() => { setStatus(k); setPage(1); }}
+                className={`rounded-full px-3 py-1 text-sm ring-1 ${status === k ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-stone-600 ring-stone-200 hover:bg-stone-50"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="relative ml-auto w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" aria-hidden />
           <input
@@ -158,6 +178,13 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
             <button type="button" onClick={toggleAllFiltered} className="text-sm text-brand-700 underline">
               เลือกทั้งหมดที่แสดง ({filteredIds.length.toLocaleString()})
             </button>
+          )}
+          {selectedClaimed > 0 && (
+            <span className="flex flex-wrap items-center gap-2 text-sm text-amber-700">
+              <AlertTriangle className="size-4" aria-hidden />
+              มี {selectedClaimed.toLocaleString()} รายการที่มีผู้รับแล้ว (ผู้รับจะย้ายตามไปด้วย)
+              <button type="button" onClick={dropClaimed} className="font-medium underline">เลือกเฉพาะที่ว่าง</button>
+            </span>
           )}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 whitespace-nowrap text-sm text-stone-700">
@@ -192,7 +219,10 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
               <th className="w-16 px-3 py-2 text-center">ลำดับ</th>
               <th className="px-3 py-2">ชื่อของรางวัล</th>
               {isMain ? (
-                <th className="w-20 px-3 py-2 text-center">ชุดที่</th>
+                <>
+                  <th className="w-20 px-3 py-2 text-center">ชุดที่</th>
+                  <th className="w-36 px-3 py-2 text-center">สถานะ</th>
+                </>
               ) : (
                 <>
                   <th className="w-20 px-3 py-2 text-center">จำนวน</th>
@@ -205,7 +235,7 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
           </thead>
           <tbody className="divide-y divide-stone-100">
             {rows.length === 0 ? (
-              <tr><td colSpan={isMain ? 5 : 6} className="px-3 py-8 text-center text-stone-400">ไม่พบข้อมูล</td></tr>
+              <tr><td colSpan={6} className="px-3 py-8 text-center text-stone-400">ไม่พบข้อมูล</td></tr>
             ) : (
               rows.map((g, i) => (
                 <tr key={g.id} className={selected.has(g.id) ? "bg-brand-50/60" : "hover:bg-stone-50"}>
@@ -222,7 +252,20 @@ export function GiftManager({ kind, gifts, groups, winners }: { kind: Kind; gift
                     </div>
                   </td>
                   {isMain ? (
-                    <td className="px-3 py-2 text-center">{g.datagroup}</td>
+                    <>
+                      <td className="px-3 py-2 text-center">{g.datagroup}</td>
+                      <td className="px-3 py-2 text-center">
+                        {g.given ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-green-600 px-2 py-0.5 text-xs font-medium text-white">
+                            <CheckCircle2 className="size-3.5" aria-hidden /> มีผู้รับแล้ว{g.given > 1 ? ` ${g.given}` : ""}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600">
+                            <CircleDashed className="size-3.5" aria-hidden /> ว่าง
+                          </span>
+                        )}
+                      </td>
+                    </>
                   ) : (
                     <>
                       <td className="px-3 py-2 text-center tabular-nums">{g.quantity}</td>

@@ -176,8 +176,9 @@ export interface GiftRow {
 export async function getAllGifts(kind: Kind): Promise<GiftRow[]> {
   const [rows] = await pool.query<RowDataPacket[]>(
     kind === "main"
-      ? `SELECT g.id, g.giftname, g.datagroup, NULL AS quantity, NULL AS given, ${IMAGE_V}
-           FROM gif_main g ${imageJoin("main", "g")} ORDER BY g.datagroup ASC, g.id DESC`
+      ? `SELECT g.id, g.giftname, g.datagroup, NULL AS quantity, COUNT(u.id) AS given, ${IMAGE_V}
+           FROM gif_main g LEFT JOIN user u ON u.groupId = g.id ${imageJoin("main", "g")}
+          GROUP BY g.id, gi.updated_at ORDER BY g.datagroup ASC, g.id DESC`
       : `SELECT g.id, g.giftname, NULL AS datagroup, g.quantity, COUNT(u.id) AS given, ${IMAGE_V}
            FROM gif_sub g LEFT JOIN user_sub u ON u.groupId = g.id ${imageJoin("sub", "g")}
           GROUP BY g.id, gi.updated_at ORDER BY g.id DESC`,
