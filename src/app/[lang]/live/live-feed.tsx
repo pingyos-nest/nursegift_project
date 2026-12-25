@@ -130,7 +130,7 @@ export function LiveFeed({ t, lang }: { t: Dictionary; lang: Locale }) {
         <StateCard icon={GiftIcon} tone="text-brand-500" title={t.live_empty_title} desc={t.live_empty_desc} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {shown.map((g, i) => {
+          {shown.map((g, i, all) => {
             const fresh = isFresh(g.key);
             const main = g.type === "main";
             return (
@@ -139,11 +139,16 @@ export function LiveFeed({ t, lang }: { t: Dictionary; lang: Locale }) {
                 style={{ animationDelay: `${Math.min(i * 60, 1500)}ms` }}
                 className={`relative animate-card-in overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition hover:shadow-md ${fresh ? "animate-glow" : ""}`}
               >
-                {g.imageUrl && (
+                {g.imageUrl ? (
                   <div className="relative -mx-5 -mt-5 mb-4 aspect-[4/3] bg-stone-100">
                     <Image src={g.imageUrl} alt={g.giftname} fill unoptimized sizes="(min-width: 1024px) 280px, (min-width: 640px) 50vw, 100vw" className="object-cover" />
                   </div>
-                )}
+                ) : all.some((x) => x.imageUrl) ? (
+                  // Some prizes have pictures: keep the cards the same height with an icon panel.
+                  <div className={`-mx-5 -mt-5 mb-4 flex aspect-[4/3] items-center justify-center ${main ? "bg-brand-50 text-brand-500/40" : "bg-sky-50 text-sky-500/40"}`} aria-hidden>
+                    {main ? <Trophy className="size-14" strokeWidth={1.5} /> : <GiftIcon className="size-14" strokeWidth={1.5} />}
+                  </div>
+                ) : null}
                 <div className="flex items-center justify-between gap-2">
                   <KindPill gift={g} label={t.live_main} setLabel={t.live_set} />
                   {fresh && (
